@@ -28,6 +28,32 @@ def test_health_endpoint(test_client: TestClient) -> None:
     assert body["industrial_safety_boundary"] == "read-only"
 
 
+def test_register_and_relogin_roundtrip_including_long_password(test_client: TestClient) -> None:
+    long_pw = "VeryLongIndustrialPassword!1234567890_" * 3  # 114 bytes > 72-byte bcrypt boundary
+    reg = test_client.post(
+        "/auth/register",
+        json={
+            "email": "RoundTrip@Plant.com",
+            "full_name": "RoundTrip Engineer",
+            "password": long_pw,
+            "organization_name": "RoundTrip Plant",
+        },
+    )
+    assert reg.status_code == 201, reg.text
+
+    login = test_client.post(
+        "/auth/login",
+        json={"email": "  roundtrip@plant.com ", "password": long_pw},
+    )
+    assert login.status_code == 200, login.text
+    me = test_client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {login.json()['access_token']}"},
+    )
+    assert me.status_code == 200
+    assert me.json()["email"] == "roundtrip@plant.com"
+
+
 def test_full_14_step_mvp_workflow_and_scenarios(test_client: TestClient) -> None:
     headers, _ = _register_and_headers(test_client, "lead@alpha-integrators.com", "Alpha Integrators")
 

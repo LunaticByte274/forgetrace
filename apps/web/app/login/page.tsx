@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Factory, Lock, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, Factory, Info, Lock, ShieldCheck, Sparkles } from "lucide-react";
 import { ForgeTraceLogo } from "@/components/ui-primitives";
 import { apiFetch, setStoredAuth } from "@/lib/api";
 import { useWorkspace } from "@/components/workspace-provider";
@@ -11,14 +11,26 @@ export default function LoginPage() {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [fullName, setFullName] = useState("");
   const [organizationName, setOrganizationName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [demoLoading, setDemoLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [dbPersistent, setDbPersistent] = useState<boolean | null>(null);
 
   const router = useRouter();
   const { refreshUser, launchDemoSession, notify } = useWorkspace();
+
+  useEffect(() => {
+    apiFetch<{ database_persistent?: boolean }>("/health", { skipOrgHeader: true })
+      .then((h) => {
+        if (typeof h.database_persistent === "boolean") {
+          setDbPersistent(h.database_persistent);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -28,8 +40,13 @@ export default function LoginPage() {
       const endpoint = mode === "login" ? "/auth/login" : "/auth/register";
       const body =
         mode === "login"
-          ? { email, password }
-          : { email, full_name: fullName, password, organization_name: organizationName };
+          ? { email: email.trim(), password }
+          : {
+              email: email.trim(),
+              full_name: fullName.trim(),
+              password,
+              organization_name: organizationName.trim(),
+            };
 
       const res = await apiFetch<{ access_token: string; default_organization_id?: string }>(
         endpoint,
@@ -39,6 +56,9 @@ export default function LoginPage() {
           skipOrgHeader: true,
         }
       );
+      if (typeof window !== "undefined") {
+        window.sessionStorage.removeItem("ft_explicit_logout");
+      }
       setStoredAuth(res.access_token, res.default_organization_id);
       await refreshUser();
       notify(mode === "login" ? "Signed in to ForgeTrace" : "Account & organization created", "success");
@@ -56,7 +76,7 @@ export default function LoginPage() {
     try {
       await launchDemoSession();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to initialize synthetic demo workspace");
+      setError(err instanceof Error ? err.message : "Failed to initialize workspace");
     } finally {
       setDemoLoading(false);
     }
@@ -65,7 +85,7 @@ export default function LoginPage() {
   return (
     <main className="industrial-grid flex min-h-screen items-center justify-center bg-[var(--bg)] p-6">
       <div className="grid w-full max-w-5xl gap-8 lg:grid-cols-[1.15fr_0.85fr]">
-        {/* Left: Industrial Platform Overview */}
+        {/* Left: Instant Workspace Entry + Overview */}
         <section className="flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-8">
           <div>
             <div className="flex items-center gap-3">
@@ -98,8 +118,8 @@ export default function LoginPage() {
                   desc: "Zero PLC or robot write paths. Strict isolation between IT analysis and shop-floor hardware.",
                 },
                 {
-                  title: "Multi-Tenant Security",
-                  desc: "Organization-scoped RBAC, content-hashed documents, and prompt-injection defense.",
+                  title: "No Login Required",
+                  desc: "Explore the full platform immediately as a guest, or optionally create an account.",
                 },
               ].map((item) => (
                 <div
@@ -113,16 +133,15 @@ export default function LoginPage() {
             </div>
           </div>
 
-          <div className="mt-8 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] p-5">
+          <div className="mt-8 rounded-xl border border-amber-500/35 bg-amber-500/[0.08] p-5">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2 text-sm font-semibold text-amber-200">
                   <Factory className="h-4 w-4 text-amber-400" />
-                  Synthetic Automated Packing Line (APL-01)
+                  Continue Without Login (Instant Access)
                 </div>
-                <p className="mt-1 text-xs text-amber-100/70">
-                  Instant isolated workspace seeded with Mitsubishi iQ-R, Keyence IV3, Cognex
-                  In-Sight, Epson SCARA, I/O revisions, and Scenarios A–E.
+                <p className="mt-1 text-xs text-amber-100/75">
+                  Jump straight into ForgeTrace pre-loaded with APL-01, CNC-04, and WLD-02.
                 </p>
               </div>
               <button
@@ -132,14 +151,34 @@ export default function LoginPage() {
                 className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-50"
               >
                 <Sparkles className="h-4 w-4" />
-                {demoLoading ? "Seeding APL-01..." : "Launch Demo Workspace"}
+                {demoLoading ? "Opening..." : "Enter Workspace"}
+                <ArrowRight className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>
         </section>
 
-        {/* Right: Auth Card */}
+        {/* Right: Optional Auth Card */}
         <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-8">
+          <div className="mb-4">
+            <div className="text-sm font-semibold text-slate-100">Optional Account Sign-In</div>
+            <div className="mt-0.5 text-xs text-[var(--muted)]">
+              Sign in or register only if you want your own private organization workspace.
+            </div>
+          </div>
+
+          {dbPersistent === false && (
+            <div className="mb-4 flex items-start gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-[11px] leading-4 text-sky-200">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-300" />
+              <span>
+                Running on ephemeral serverless <code className="font-mono">/tmp</code> storage:
+                signed-up accounts do not persist across serverless container restarts unless a{" "}
+                <code className="font-mono">DATABASE_URL</code> (e.g., Neon Postgres) is configured
+                in Vercel. Use <strong>Enter Workspace</strong> on the left for instant access anytime.
+              </span>
+            </div>
+          )}
+
           <div className="mb-6 flex rounded-xl border border-[var(--border)] bg-[var(--bg)] p-1">
             <button
               type="button"
@@ -201,15 +240,25 @@ export default function LoginPage() {
 
             <label className="block">
               <span className="text-xs font-medium text-slate-300">Password</span>
-              <input
-                required
-                minLength={10}
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimum 10 characters"
-                className="mt-1.5 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-sm text-slate-100 outline-none focus:border-sky-400"
-              />
+              <div className="relative mt-1.5">
+                <input
+                  required
+                  minLength={10}
+                  type={showPassword ? "text" : "password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Minimum 10 characters"
+                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] py-2.5 pl-3.5 pr-10 text-sm text-slate-100 outline-none focus:border-sky-400"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-200"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </label>
 
             {error && (

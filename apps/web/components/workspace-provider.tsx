@@ -14,6 +14,7 @@ interface Toast {
 interface WorkspaceContextValue {
   user: CurrentUser | null;
   activeOrg: OrgSummary | null;
+  isGuestSession: boolean;
   loading: boolean;
   refreshUser: () => Promise<void>;
   selectOrg: (orgId: string) => void;
@@ -47,14 +48,41 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     [dismissToast]
   );
 
+  const provisionGuestWorkspace = useCallback(async () => {
+    const res = await apiFetch<{ access_token: string; default_organization_id: string }>(
+      "/auth/demo-session",
+      { method: "POST", skipOrgHeader: true }
+    );
+    setStoredAuth(res.access_token, res.default_organization_id);
+    const me = await apiFetch<CurrentUser>("/auth/me", { skipOrgHeader: true });
+    setUser(me);
+    setActiveOrgId(res.default_organization_id || me.organizations[0]?.id || null);
+  }, []);
+
   const refreshUser = useCallback(async () => {
     const { token, orgId } = getStoredAuth();
+    const explicitLogout =
+      typeof window !== "undefined" &&
+      window.sessionStorage.getItem("ft_explicit_logout") === "1";
+
     if (!token) {
+      if (pathname !== "/login" && !explicitLogout) {
+        try {
+          await provisionGuestWorkspace();
+        } catch {
+          setUser(null);
+          setActiveOrgId(null);
+        } finally {
+          setLoading(false);
+        }
+        return;
+      }
       setUser(null);
       setActiveOrgId(null);
       setLoading(false);
       return;
     }
+
     try {
       const me = await apiFetch<CurrentUser>("/auth/me", { skipOrgHeader: true });
       setUser(me);
@@ -66,22 +94,25 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       }
     } catch {
       clearStoredAuth();
-      setUser(null);
-      setActiveOrgId(null);
+      if (pathname !== "/login") {
+        try {
+          await provisionGuestWorkspace();
+        } catch {
+          setUser(null);
+          setActiveOrgId(null);
+        }
+      } else {
+        setUser(null);
+        setActiveOrgId(null);
+      }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [pathname, provisionGuestWorkspace]);
 
   useEffect(() => {
     refreshUser();
   }, [refreshUser]);
-
-  useEffect(() => {
-    if (!loading && !user && pathname !== "/login") {
-      router.replace("/login");
-    }
-  }, [loading, user, pathname, router]);
 
   const selectOrg = useCallback(
     (orgId: string) => {
@@ -94,6 +125,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(() => {
+    if (typeof window !== "undefined") {
+      window.sessionStorage.setItem("ft_explicit_logout", "1");
+    }
     clearStoredAuth();
     setUser(null);
     setActiveOrgId(null);
@@ -101,24 +135,24 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   }, [router]);
 
   const launchDemoSession = useCallback(async () => {
-    const res = await apiFetch<{ access_token: string; default_organization_id: string }>(
-      "/auth/demo-session",
-      { method: "POST", skipOrgHeader: true }
-    );
-    setStoredAuth(res.access_token, res.default_organization_id);
-    await refreshUser();
-    notify("Synthetic Demo Workspace (APL-01) ready", "success");
+    if (typeof window !== "undefined") {
+      window.sessionStorage.removeItem("ft_explicit_logout");
+    }
+    await provisionGuestWorkspace();
+    notify("Entered ForgeTrace Workspace (APL-01, CNC-04, WLD-02)", "success");
     router.push("/");
-  }, [refreshUser, notify, router]);
+  }, [provisionGuestWorkspace, notify, router]);
 
   const activeOrg =
     user?.organizations.find((o) => o.id === activeOrgId) || user?.organizations[0] || null;
+  const isGuestSession = user?.email === "demo.engineer@forgetrace.io";
 
   return (
     <WorkspaceContext.Provider
       value={{
         user,
         activeOrg,
+        isGuestSession,
         loading,
         refreshUser,
         selectOrg,

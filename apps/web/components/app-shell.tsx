@@ -15,6 +15,7 @@ import {
   FileText,
   FolderKanban,
   LayoutDashboard,
+  LogIn,
   LogOut,
   Menu,
   Radio,
@@ -60,7 +61,7 @@ export function AppShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const { user, activeOrg, loading, logout, toasts, dismissToast } = useWorkspace();
+  const { user, activeOrg, isGuestSession, loading, logout, toasts, dismissToast } = useWorkspace();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
 
@@ -192,18 +193,32 @@ export function AppShell({
               Zero PLC/robot write paths. All insights grounded in uploaded evidence.
             </p>
           </div>
-          <div className="flex items-center justify-between px-1">
+          <div className="flex items-center justify-between gap-2 px-1">
             <div className="min-w-0">
-              <div className="truncate text-xs font-medium text-slate-200">{user.full_name}</div>
-              <div className="truncate text-[11px] text-[var(--muted)]">{user.email}</div>
+              <div className="truncate text-xs font-medium text-slate-200">
+                {isGuestSession ? "Guest Workspace" : user.full_name}
+              </div>
+              <div className="truncate text-[11px] text-[var(--muted)]">
+                {isGuestSession ? "Login optional" : user.email}
+              </div>
             </div>
-            <button
-              onClick={logout}
-              title="Sign out"
-              className="rounded-lg p-2 text-slate-400 transition hover:bg-white/5 hover:text-red-300"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
+            {isGuestSession ? (
+              <Link
+                href="/login"
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-sky-500/35 bg-sky-500/10 px-2.5 py-1.5 text-[11px] font-medium text-sky-300 hover:bg-sky-500/20"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                Sign In
+              </Link>
+            ) : (
+              <button
+                onClick={logout}
+                title="Sign out"
+                className="rounded-lg p-2 text-slate-400 transition hover:bg-white/5 hover:text-red-300"
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
+            )}
           </div>
         </div>
       </aside>

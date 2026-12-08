@@ -18,6 +18,7 @@ def health(db: Annotated[Session, Depends(get_db)]) -> dict:
         "status": "ok",
         "service": "forgetrace-api",
         "database": "connected",
+        "database_persistent": not settings.database_url.startswith("sqlite:////tmp"),
         "ai_runtime_mode": "openai-grounded" if settings.openai_api_key.strip() else "local-grounded-retrieval",
         "industrial_safety_boundary": "read-only",
     }

@@ -31,7 +31,8 @@ def slugify(value: str) -> str:
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, db: Annotated[Session, Depends(get_db)]) -> TokenResponse:
-    existing = db.scalar(select(User).where(User.email == payload.email.lower()))
+    email_norm = payload.email.strip().lower()
+    existing = db.scalar(select(User).where(User.email == email_norm))
     if existing:
         raise HTTPException(status_code=409, detail="A user with this email already exists")
 
@@ -43,8 +44,8 @@ def register(payload: RegisterRequest, db: Annotated[Session, Depends(get_db)]) 
         counter += 1
 
     user = User(
-        email=payload.email.lower(),
-        full_name=payload.full_name,
+        email=email_norm,
+        full_name=payload.full_name.strip(),
         password_hash=hash_password(payload.password),
     )
     organization = Organization(name=payload.organization_name, slug=slug)
@@ -72,8 +73,22 @@ def register(payload: RegisterRequest, db: Annotated[Session, Depends(get_db)]) 
 
 @router.post("/login", response_model=TokenResponse)
 def login(payload: LoginRequest, db: Annotated[Session, Depends(get_db)]) -> TokenResponse:
-    user = db.scalar(select(User).where(User.email == payload.email.lower()))
-    if user is None or not verify_password(payload.password, user.password_hash):
+    from app.core.config import get_settings
+
+    email_norm = payload.email.strip().lower()
+    user = db.scalar(select(User).where(User.email == email_norm))
+    if user is None:
+        if get_settings().database_url.startswith("sqlite:////tmp"):
+            raise HTTPException(
+                status_code=401,
+                detail=(
+                    "Account not found in ephemeral serverless /tmp storage. "
+                    "Use 'Continue Without Login' or attach a free Neon/Supabase Postgres DATABASE_URL in Vercel."
+                ),
+            )
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    if not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
     first_membership = db.scalar(
