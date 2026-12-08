@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Bot,
+  CheckCircle2,
+  ClipboardList,
   Cpu,
   Download,
   Edit3,
@@ -14,6 +16,7 @@ import {
   History,
   Layers,
   Plus,
+  Search,
   Send,
   Trash2,
   Upload,
@@ -212,6 +215,10 @@ export default function MachinePassportPage({
   const [asking, setAsking] = useState(false);
   const [answers, setAnswers] = useState<AskResponse[]>([]);
   const [uploading, setUploading] = useState(false);
+
+  // I/O Filters
+  const [ioFilter, setIoFilter] = useState("");
+  const [ioRevFilter, setIoRevFilter] = useState("all");
 
   const loadPassport = useCallback(async () => {
     if (!activeOrg) return;
@@ -486,6 +493,49 @@ export default function MachinePassportPage({
     }
   }
 
+  async function handleQuickHandoverReport() {
+    try {
+      await apiFetch("/reports/generate", {
+        method: "POST",
+        body: JSON.stringify({ machine_id: id, report_type: "handover_report" }),
+      });
+      notify("Handover report generated — opening Reports studio", "success");
+      router.push("/reports");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Failed to generate report", "error");
+    }
+  }
+
+  async function handleDeleteIo(ioId: string) {
+    try {
+      await apiFetch(`/machines/${id}/io/${ioId}`, { method: "DELETE" });
+      notify("Removed I/O mapping", "info");
+      await loadPassport();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Failed to delete I/O mapping", "error");
+    }
+  }
+
+  async function handleDeleteAlarm(alarmId: string) {
+    try {
+      await apiFetch(`/machines/${id}/alarms/${alarmId}`, { method: "DELETE" });
+      notify("Removed alarm definition", "info");
+      await loadPassport();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Failed to delete alarm", "error");
+    }
+  }
+
+  async function handleDeleteComponent(compId: string) {
+    try {
+      await apiFetch(`/machines/${id}/components/${compId}`, { method: "DELETE" });
+      notify("Removed component", "info");
+      await loadPassport();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Failed to delete component", "error");
+    }
+  }
+
   if (!passport) {
     return (
       <AppShell title="Machine Passport" subtitle="Loading machine telemetry & knowledge...">
@@ -497,6 +547,22 @@ export default function MachinePassportPage({
   }
 
   const m = passport.machine;
+  const completenessChecks = [
+    { label: "Identity & PLC", ok: Boolean(m.plc_model && m.machine_code) },
+    { label: "Components", ok: passport.components.length > 0 },
+    { label: "I/O Registry", ok: passport.io_mappings.length > 0 },
+    { label: "Documents", ok: passport.documents.length > 0 },
+    { label: "Verified Memory", ok: passport.incidents.some((i) => i.resolution_verified) },
+  ];
+  const completenessScore = completenessChecks.filter((c) => c.ok).length;
+  const ioRevisions = Array.from(new Set(passport.io_mappings.map((i) => i.revision_tag)));
+  const filteredIo = passport.io_mappings.filter((io) => {
+    const revMatch = ioRevFilter === "all" || io.revision_tag === ioRevFilter;
+    const textMatch = `${io.plc_address} ${io.signal_name} ${io.device_name} ${io.description}`
+      .toLowerCase()
+      .includes(ioFilter.toLowerCase());
+    return revMatch && textMatch;
+  });
 
   return (
     <AppShell
@@ -506,6 +572,12 @@ export default function MachinePassportPage({
         <div className="flex flex-wrap items-center gap-2">
           {m.is_synthetic_demo && <SyntheticBadge />}
           <StatusBadge status={m.commissioning_status} />
+          <button
+            onClick={handleQuickHandoverReport}
+            className="inline-flex items-center gap-1 rounded-lg border border-sky-500/35 bg-sky-500/10 px-2.5 py-1 text-xs font-medium text-sky-200 hover:bg-sky-500/20"
+          >
+            <ClipboardList className="h-3.5 w-3.5" /> Handover Report
+          </button>
           <button
             onClick={() => setEditModal(true)}
             className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-xs text-slate-200 hover:bg-white/5"
@@ -521,6 +593,30 @@ export default function MachinePassportPage({
         </div>
       }
     >
+      {/* Passport Knowledge Completeness Ribbon */}
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-xs">
+        <div className="flex items-center gap-2">
+          <span className="font-mono text-[11px] font-semibold text-amber-300">
+            PASSPORT READINESS: {completenessScore}/5
+          </span>
+          <span className="text-[var(--muted)]">Derived from live passport records</span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {completenessChecks.map((chk) => (
+            <span
+              key={chk.label}
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] ${
+                chk.ok
+                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                  : "border-[var(--border)] bg-[var(--surface-2)] text-[var(--muted)]"
+              }`}
+            >
+              <CheckCircle2 className="h-3 w-3" />
+              {chk.label}
+            </span>
+          ))}
+        </div>
+      </div>
       {/* 8-Tab Workspace Ribbon */}
       <div className="mb-6 flex flex-wrap gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5">
         {TABS.map((t) => {
@@ -627,16 +723,39 @@ export default function MachinePassportPage({
           </section>
 
           <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
-            <div className="mb-4 flex items-center justify-between">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-sm font-semibold text-slate-100">
-                Indexed PLC I/O Mappings ({passport.io_mappings.length})
+                Indexed PLC I/O Mappings ({filteredIo.length} / {passport.io_mappings.length})
               </h2>
-              <button
-                onClick={() => setSigModal(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-400"
-              >
-                <Plus className="h-3.5 w-3.5" /> Add PLC Signal
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    value={ioFilter}
+                    onChange={(e) => setIoFilter(e.target.value)}
+                    placeholder="Filter tag/address..."
+                    className="rounded-lg border border-[var(--border)] bg-[var(--bg)] py-1.5 pl-8 pr-2.5 text-xs outline-none focus:border-sky-400"
+                  />
+                </div>
+                <select
+                  value={ioRevFilter}
+                  onChange={(e) => setIoRevFilter(e.target.value)}
+                  className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 font-mono text-xs"
+                >
+                  <option value="all">All Revisions</option>
+                  {ioRevisions.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  onClick={() => setSigModal(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-400"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add PLC Signal
+                </button>
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
@@ -648,10 +767,11 @@ export default function MachinePassportPage({
                     <th className="py-2 pr-3">Dir</th>
                     <th className="py-2 pr-3">Device</th>
                     <th className="py-2 pr-3">Description</th>
+                    <th className="py-2 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {passport.io_mappings.map((io) => (
+                  {filteredIo.map((io) => (
                     <tr key={io.id} className="border-b border-[var(--border)]/60">
                       <td className="py-2.5 pr-3 font-mono text-[11px] text-amber-300">
                         {io.revision_tag}
@@ -665,6 +785,15 @@ export default function MachinePassportPage({
                       </td>
                       <td className="py-2.5 pr-3 text-slate-300">{io.device_name}</td>
                       <td className="py-2.5 pr-3 text-[var(--muted)]">{io.description}</td>
+                      <td className="py-2.5 text-right">
+                        <button
+                          onClick={() => handleDeleteIo(io.id)}
+                          className="rounded p-1 text-slate-500 hover:text-red-300"
+                          title="Delete I/O row"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -694,7 +823,16 @@ export default function MachinePassportPage({
                     <span className="font-mono text-xs font-semibold text-amber-300">
                       {a.alarm_code}
                     </span>
-                    <StatusBadge status={a.severity} />
+                    <div className="flex items-center gap-2">
+                      <StatusBadge status={a.severity} />
+                      <button
+                        onClick={() => handleDeleteAlarm(a.id)}
+                        className="rounded p-1 text-slate-500 hover:text-red-300"
+                        title="Delete alarm"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
                   <div className="mt-1.5 text-sm font-medium text-slate-100">{a.title}</div>
                   <p className="mt-1 text-xs text-[var(--muted)]">{a.description}</p>
@@ -744,9 +882,18 @@ export default function MachinePassportPage({
                   <span className="font-mono text-xs font-semibold text-sky-300">
                     {c.component_code}
                   </span>
-                  <span className="rounded border border-[var(--border)] px-2 py-0.5 text-[10px] uppercase text-[var(--muted)]">
-                    {c.category}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="rounded border border-[var(--border)] px-2 py-0.5 text-[10px] uppercase text-[var(--muted)]">
+                      {c.category}
+                    </span>
+                    <button
+                      onClick={() => handleDeleteComponent(c.id)}
+                      className="rounded p-1 text-slate-500 hover:text-red-300"
+                      title="Delete component"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
                 <div className="mt-1.5 text-sm font-medium text-slate-100">{c.name}</div>
                 <div className="mt-1 text-xs text-[var(--muted)]">

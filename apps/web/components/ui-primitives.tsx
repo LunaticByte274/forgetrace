@@ -1,6 +1,44 @@
 import React from "react";
 import { X } from "lucide-react";
 
+export function ForgeTraceLogo({ size = 34 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 36 36"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className="shrink-0"
+    >
+      <rect
+        x="1"
+        y="1"
+        width="34"
+        height="34"
+        rx="9"
+        fill="#0E1624"
+        stroke="url(#ft-border)"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M10 12.5H26M10 18H21.5M10 23.5H16"
+        stroke="#38BDF8"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+      />
+      <circle cx="24.5" cy="23.5" r="3" fill="#F59E0B" />
+      <circle cx="24.5" cy="23.5" r="5.5" stroke="#F59E0B" strokeOpacity="0.3" />
+      <defs>
+        <linearGradient id="ft-border" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#38BDF8" stopOpacity="0.6" />
+          <stop offset="1" stopColor="#F59E0B" stopOpacity="0.6" />
+        </linearGradient>
+      </defs>
+    </svg>
+  );
+}
+
 export function MetricCard({
   label,
   value,
@@ -22,14 +60,18 @@ export function MetricCard({
   };
 
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 transition hover:border-[var(--border-strong)]">
+    <div className="group relative overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-lg shadow-black/20 transition hover:border-[var(--border-strong)]">
       <div className="flex items-center justify-between">
-        <span className="text-xs font-medium uppercase tracking-wider text-[var(--muted)]">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]">
           {label}
         </span>
-        {icon && <span className="text-slate-400">{icon}</span>}
+        {icon && (
+          <span className="rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-1.5 text-slate-400 transition group-hover:text-sky-300">
+            {icon}
+          </span>
+        )}
       </div>
-      <div className="mt-3 font-mono text-3xl font-semibold tracking-tight text-slate-100">
+      <div className="mt-3 font-mono text-3xl font-semibold tracking-tight text-slate-100 tabular-nums">
         {value}
       </div>
       <div
@@ -44,16 +86,20 @@ export function MetricCard({
 export function StatusBadge({ status }: { status: string }) {
   const norm = status.toLowerCase();
   let cls = "border-slate-600/40 bg-slate-800/60 text-slate-300";
-  if (["completed", "resolved", "commissioned", "verified", "high"].includes(norm)) {
+  if (["completed", "resolved", "commissioned", "verified", "high", "passed"].includes(norm)) {
     cls = "border-emerald-500/30 bg-emerald-500/10 text-emerald-300";
-  } else if (["completed_with_warnings", "investigating", "medium", "processing"].includes(norm)) {
+  } else if (
+    ["completed_with_warnings", "investigating", "medium", "processing", "in_commissioning"].includes(
+      norm
+    )
+  ) {
     cls = "border-amber-500/30 bg-amber-500/10 text-amber-300";
   } else if (["critical", "failed", "open", "unsupported"].includes(norm)) {
     cls = "border-red-500/30 bg-red-500/10 text-red-300";
   }
   return (
     <span
-      className={`inline-flex items-center rounded-md border px-2 py-0.5 font-mono text-[11px] uppercase tracking-wide ${cls}`}
+      className={`inline-flex items-center rounded-md border px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wide ${cls}`}
     >
       {status.replaceAll("_", " ")}
     </span>
@@ -65,6 +111,14 @@ export function SyntheticBadge() {
     <span className="inline-flex items-center rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-amber-300">
       SYNTHETIC DEMO
     </span>
+  );
+}
+
+export function SkeletonBlock({ className = "h-24 w-full" }: { className?: string }) {
+  return (
+    <div
+      className={`animate-pulse rounded-xl border border-[var(--border)] bg-[var(--surface-2)]/70 ${className}`}
+    />
   );
 }
 

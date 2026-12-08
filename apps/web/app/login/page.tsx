@@ -2,7 +2,8 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Cpu, Factory, Lock, ShieldCheck, Sparkles } from "lucide-react";
+import { Factory, Lock, ShieldCheck, Sparkles } from "lucide-react";
+import { ForgeTraceLogo } from "@/components/ui-primitives";
 import { apiFetch, setStoredAuth } from "@/lib/api";
 import { useWorkspace } from "@/components/workspace-provider";
 
@@ -67,9 +68,11 @@ export default function LoginPage() {
         {/* Left: Industrial Platform Overview */}
         <section className="flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-8">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-300">
-              <Cpu className="h-4 w-4" />
-              FORGETRACE — MACHINE MEMORY OS
+            <div className="flex items-center gap-3">
+              <ForgeTraceLogo size={38} />
+              <div className="inline-flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 font-mono text-[11px] font-medium text-amber-300">
+                FORGETRACE — MACHINE MEMORY OS
+              </div>
             </div>
             <h1 className="mt-6 text-3xl font-semibold tracking-tight text-slate-100">
               Permanent operational memory for industrial machines.

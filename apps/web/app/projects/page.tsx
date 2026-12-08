@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { FolderKanban, Plus } from "lucide-react";
+import { FolderKanban, Plus, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { Modal, StatusBadge } from "@/components/ui-primitives";
 import { useWorkspace } from "@/components/workspace-provider";
@@ -72,6 +72,18 @@ export default function ProjectsPage() {
     }
   }
 
+  async function handleDelete(projId: string) {
+    const prev = projects;
+    setProjects((list) => list.filter((p) => p.id !== projId));
+    try {
+      await apiFetch(`/projects/${projId}`, { method: "DELETE" });
+      notify("Project deleted", "info");
+    } catch (err) {
+      setProjects(prev);
+      notify(err instanceof Error ? err.message : "Failed to delete project", "error");
+    }
+  }
+
   return (
     <AppShell
       title="Engineering Projects"
@@ -100,9 +112,18 @@ export default function ProjectsPage() {
             {p.description && (
               <p className="mt-2 text-xs leading-5 text-[var(--muted)]">{p.description}</p>
             )}
-            <div className="mt-4 flex items-center gap-2 border-t border-[var(--border)] pt-3 font-mono text-[11px] text-[var(--muted)]">
-              <FolderKanban className="h-3.5 w-3.5" />
-              {p.machine_count} machine(s) linked
+            <div className="mt-4 flex items-center justify-between border-t border-[var(--border)] pt-3 font-mono text-[11px] text-[var(--muted)]">
+              <span className="flex items-center gap-2">
+                <FolderKanban className="h-3.5 w-3.5" />
+                {p.machine_count} machine(s) linked
+              </span>
+              <button
+                onClick={() => handleDelete(p.id)}
+                title="Delete project"
+                className="rounded p-1 text-slate-500 transition hover:text-red-300"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
             </div>
           </div>
         ))}

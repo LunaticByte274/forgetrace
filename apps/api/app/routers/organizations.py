@@ -1,7 +1,8 @@
 import re
+import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -242,3 +243,30 @@ def create_project(
         description=proj.description,
         machine_count=0,
     )
+
+
+@router.delete("/projects/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_project(
+    project_id: uuid.UUID,
+    ctx: Annotated[OrgContext, Depends(get_org_context)],
+    db: Annotated[Session, Depends(get_db)],
+) -> None:
+    ctx.require_permission("delete")
+    proj = db.scalar(
+        select(Project).where(
+            Project.id == project_id, Project.organization_id == ctx.organization_id
+        )
+    )
+    if proj is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    record_audit_event(
+        db,
+        action="project.delete",
+        resource_type="project",
+        resource_id=str(proj.id),
+        organization_id=ctx.organization_id,
+        actor_user_id=ctx.user.id,
+        metadata={"code": proj.code},
+    )
+    db.delete(proj)
+    db.commit()

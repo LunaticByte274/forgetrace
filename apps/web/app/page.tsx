@@ -300,36 +300,88 @@ export default function OverviewPage() {
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">
-                {/* Incident Resolution Breakdown */}
+                {/* Incident Resolution SVG Donut Ring */}
                 <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4">
                   <div className="text-xs font-medium text-slate-200">
                     Incident Resolution & Memory Ratio ({totalIncidents} total)
                   </div>
-                  <div className="mt-3 space-y-2 text-xs">
-                    {(["resolved", "investigating", "open"] as const).map((st) => {
-                      const count = analytics.incident_status[st] || 0;
-                      const pct = totalIncidents > 0 ? Math.round((count / totalIncidents) * 100) : 0;
-                      const barColor =
-                        st === "resolved"
-                          ? "bg-emerald-500"
-                          : st === "investigating"
-                          ? "bg-amber-500"
-                          : "bg-red-500";
-                      return (
-                        <div key={st}>
-                          <div className="flex justify-between text-[11px]">
-                            <span className="capitalize text-slate-300">{st}</span>
-                            <span className="font-mono text-slate-200">
-                              {count} ({pct}%)
-                            </span>
+                  {(() => {
+                    const resolved = analytics.incident_status.resolved || 0;
+                    const investigating = analytics.incident_status.investigating || 0;
+                    const open = analytics.incident_status.open || 0;
+                    const total = Math.max(totalIncidents, 1);
+                    const circ = 2 * Math.PI * 34;
+                    const rLen = (resolved / total) * circ;
+                    const iLen = (investigating / total) * circ;
+                    const oLen = (open / total) * circ;
+                    const resolvedPct = totalIncidents > 0 ? Math.round((resolved / totalIncidents) * 100) : 0;
+                    return (
+                      <div className="mt-3 flex items-center gap-5">
+                        <svg width="88" height="88" viewBox="0 0 88 88" className="shrink-0 -rotate-90">
+                          <circle cx="44" cy="44" r="34" fill="none" stroke="#1e293b" strokeWidth="9" />
+                          {resolved > 0 && (
+                            <circle
+                              cx="44"
+                              cy="44"
+                              r="34"
+                              fill="none"
+                              stroke="#10b981"
+                              strokeWidth="9"
+                              strokeDasharray={`${rLen} ${circ}`}
+                              strokeDashoffset={0}
+                            />
+                          )}
+                          {investigating > 0 && (
+                            <circle
+                              cx="44"
+                              cy="44"
+                              r="34"
+                              fill="none"
+                              stroke="#f59e0b"
+                              strokeWidth="9"
+                              strokeDasharray={`${iLen} ${circ}`}
+                              strokeDashoffset={-rLen}
+                            />
+                          )}
+                          {open > 0 && (
+                            <circle
+                              cx="44"
+                              cy="44"
+                              r="34"
+                              fill="none"
+                              stroke="#ef4444"
+                              strokeWidth="9"
+                              strokeDasharray={`${oLen} ${circ}`}
+                              strokeDashoffset={-(rLen + iLen)}
+                            />
+                          )}
+                        </svg>
+                        <div className="flex-1 space-y-1.5 text-xs">
+                          <div className="font-mono text-lg font-semibold text-emerald-300 tabular-nums">
+                            {resolvedPct}% Verified
                           </div>
-                          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[var(--bg)]">
-                            <div className={`h-full ${barColor}`} style={{ width: `${pct}%` }} />
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="flex items-center gap-1.5 text-slate-300">
+                              <span className="h-2 w-2 rounded-full bg-emerald-500" /> Resolved
+                            </span>
+                            <span className="font-mono">{resolved}</span>
+                          </div>
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="flex items-center gap-1.5 text-slate-300">
+                              <span className="h-2 w-2 rounded-full bg-amber-500" /> Investigating
+                            </span>
+                            <span className="font-mono">{investigating}</span>
+                          </div>
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="flex items-center gap-1.5 text-slate-300">
+                              <span className="h-2 w-2 rounded-full bg-red-500" /> Open
+                            </span>
+                            <span className="font-mono">{open}</span>
                           </div>
                         </div>
-                      );
-                    })}
-                  </div>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* Quality Defect Rate Chart */}

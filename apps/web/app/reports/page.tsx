@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, ClipboardList, Download, FileDiff, ShieldCheck, Sparkles } from "lucide-react";
+import { CheckCircle2, ClipboardList, Download, FileDiff, Printer, ShieldCheck, Sparkles } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { MarkdownViewer } from "@/components/markdown-viewer";
 import { useWorkspace } from "@/components/workspace-provider";
@@ -128,7 +128,7 @@ export default function ReportsAndChangesPage() {
       title="Technical Reports & Engineering Changes"
       subtitle="Scenario D revision comparisons with interactive FAT/SAT checklists and Scenario E source-attributed handover reports."
     >
-      <div className="mb-6 grid gap-6 lg:grid-cols-2">
+      <div className="no-print mb-6 grid gap-6 lg:grid-cols-2">
         {/* Scenario E: Report Generator */}
         <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
@@ -208,9 +208,9 @@ export default function ReportsAndChangesPage() {
       </div>
 
       {/* Main Split: Reports Preview & Engineering Changes */}
-      <div className="grid gap-6 xl:grid-cols-2">
-        <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="grid gap-6 xl:grid-cols-2 print:block">
+        <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 print-container">
+          <div className="no-print mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-slate-100">
               Generated Reports ({reports.length})
             </h2>
@@ -223,6 +223,12 @@ export default function ReportsAndChangesPage() {
                   {rawMode ? "Formatted View" : "Raw Markdown"}
                 </button>
                 <button
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs text-slate-200 hover:bg-white/5"
+                >
+                  <Printer className="h-3.5 w-3.5" /> Print / PDF
+                </button>
+                <button
                   onClick={() => downloadMarkdown(activeReport)}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs text-slate-200 hover:bg-white/5"
                 >
@@ -232,7 +238,7 @@ export default function ReportsAndChangesPage() {
             )}
           </div>
 
-          <div className="mb-3 flex flex-wrap gap-2">
+          <div className="no-print mb-3 flex flex-wrap gap-2">
             {reports.map((r) => (
               <button
                 key={r.id}
@@ -249,7 +255,7 @@ export default function ReportsAndChangesPage() {
           </div>
 
           {activeReport ? (
-            <div className="max-h-[38rem] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--bg)] p-5">
+            <div className="print-container max-h-[38rem] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--bg)] p-5">
               {rawMode ? (
                 <pre className="whitespace-pre-wrap font-mono text-[11px] leading-5 text-slate-200">
                   {activeReport.content_markdown}
@@ -266,7 +272,7 @@ export default function ReportsAndChangesPage() {
         </section>
 
         {/* Revision Diffs + Interactive FAT/SAT */}
-        <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+        <section className="no-print rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
           <h2 className="mb-4 text-sm font-semibold text-slate-100">
             Engineering Change & FAT/SAT Records ({changes.length})
           </h2>

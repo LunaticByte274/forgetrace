@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Download, Eye, FileText, Trash2, Upload } from "lucide-react";
+import { Download, Eye, FileText, Search, Trash2, UploadCloud } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { Modal, StatusBadge, SyntheticBadge } from "@/components/ui-primitives";
 import { useWorkspace } from "@/components/workspace-provider";
@@ -41,10 +41,13 @@ export default function DocumentsPage() {
   const [title, setTitle] = useState("");
   const [docType, setDocType] = useState("manual");
   const [revisionTag, setRevisionTag] = useState("rev-1.1");
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [dragActive, setDragActive] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [docFilter, setDocFilter] = useState("");
 
   const [detail, setDetail] = useState<DocumentDetailPayload | null>(null);
+  const [chunkSearch, setChunkSearch] = useState("");
 
   const loadAll = useCallback(async () => {
     if (!activeOrg) return;
@@ -69,39 +72,44 @@ export default function DocumentsPage() {
 
   async function handleUpload(e: React.FormEvent) {
     e.preventDefault();
-    if (!file || !selectedMachineId) return;
+    if (files.length === 0 || !selectedMachineId) return;
     setUploading(true);
-    const fd = new FormData();
-    fd.append("file", file);
-    fd.append("machine_id", selectedMachineId);
-    fd.append("title", title.trim() || file.name);
-    fd.append("doc_type", docType);
-    fd.append("revision_tag", revisionTag);
+    let successCount = 0;
 
-    try {
-      const res = await apiFetch<{
-        document: DocumentItem;
-        is_duplicate: boolean;
-        warnings: string[];
-      }>("/documents/upload", { method: "POST", body: fd });
-      if (res.is_duplicate) {
-        notify("Duplicate content detected via SHA-256; reused existing version", "info");
-      } else {
-        notify(`Ingested ${res.document.title} (${res.document.chunk_count} chunks)`, "success");
+    for (const f of files) {
+      const fd = new FormData();
+      fd.append("file", f);
+      fd.append("machine_id", selectedMachineId);
+      fd.append("title", files.length === 1 && title.trim() ? title.trim() : f.name);
+      fd.append("doc_type", docType);
+      fd.append("revision_tag", revisionTag);
+      try {
+        const res = await apiFetch<{
+          document: DocumentItem;
+          is_duplicate: boolean;
+        }>("/documents/upload", { method: "POST", body: fd });
+        successCount += 1;
+        if (res.is_duplicate) {
+          notify(`${f.name}: SHA-256 matched existing version`, "info");
+        }
+      } catch (err) {
+        notify(`${f.name}: ${err instanceof Error ? err.message : "Upload failed"}`, "error");
       }
-      setFile(null);
+    }
+
+    if (successCount > 0) {
+      notify(`Ingested ${successCount} file(s)`, "success");
+      setFiles([]);
       setTitle("");
       await loadAll();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : "Upload failed", "error");
-    } finally {
-      setUploading(false);
     }
+    setUploading(false);
   }
 
   async function handleInspect(docId: string) {
     try {
       const payload = await apiFetch<DocumentDetailPayload>(`/documents/${docId}`);
+      setChunkSearch("");
       setDetail(payload);
     } catch (err) {
       notify(err instanceof Error ? err.message : "Failed to inspect document", "error");
@@ -142,17 +150,32 @@ export default function DocumentsPage() {
     }
   }
 
+  const filteredDocs = docs.filter((d) =>
+    `${d.title} ${d.machine_code || ""} ${d.doc_type}`
+      .toLowerCase()
+      .includes(docFilter.toLowerCase())
+  );
+
+  const filteredChunks =
+    detail?.chunks_preview.filter((c) =>
+      !chunkSearch.trim()
+        ? true
+        : `${c.section_heading || ""} ${c.sheet_name || ""} ${c.content}`
+            .toLowerCase()
+            .includes(chunkSearch.toLowerCase())
+    ) || [];
+
   return (
     <AppShell
       title="Document Intelligence & Ingestion"
-      subtitle="Validated upload, SHA-256 hashing, structural I/O & alarm extraction, and page/sheet/section provenance."
+      subtitle="Drag-and-drop validated upload, SHA-256 hashing, structural I/O & alarm extraction, and page/sheet/section provenance."
     >
       <div className="grid gap-6 xl:grid-cols-[0.42fr_0.58fr]">
         {/* Upload Form */}
         <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
-          <h2 className="text-sm font-semibold text-slate-100">Upload Technical Document</h2>
+          <h2 className="text-sm font-semibold text-slate-100">Upload Technical Documents</h2>
           <p className="mt-1 text-xs text-[var(--muted)]">
-            Supported: PDF, CSV, XLSX, MD, TXT, JSON, YAML, PNG, JPG (max 25 MB).
+            Supported: PDF, CSV, XLSX, MD, TXT, JSON, YAML, PNG, JPG (max 25 MB each).
           </p>
           <form onSubmit={handleUpload} className="mt-4 space-y-3.5">
             <label className="block">
@@ -171,7 +194,7 @@ export default function DocumentsPage() {
               </select>
             </label>
             <label className="block">
-              <span className="text-xs text-slate-300">Document Title</span>
+              <span className="text-xs text-slate-300">Document Title (single file)</span>
               <input
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
@@ -200,37 +223,77 @@ export default function DocumentsPage() {
                 <input
                   value={revisionTag}
                   onChange={(e) => setRevisionTag(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm font-mono"
+                  className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-mono text-sm"
                 />
               </label>
             </div>
-            <label className="block">
-              <span className="text-xs text-slate-300">File *</span>
+
+            {/* Drag and Drop Zone */}
+            <label
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragActive(true);
+              }}
+              onDragLeave={() => setDragActive(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragActive(false);
+                const dropped = Array.from(e.dataTransfer.files || []);
+                if (dropped.length) setFiles(dropped);
+              }}
+              className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-6 text-center transition ${
+                dragActive
+                  ? "border-sky-400 bg-sky-500/10"
+                  : "border-[var(--border-strong)] bg-[var(--bg)] hover:border-amber-500/50"
+              }`}
+            >
+              <UploadCloud className="h-7 w-7 text-sky-400" />
+              <span className="mt-2 text-xs font-medium text-slate-200">
+                {files.length > 0
+                  ? `${files.length} file(s) queued: ${files.map((f) => f.name).join(", ")}`
+                  : "Drag & drop engineering files here, or click to browse"}
+              </span>
+              <span className="mt-1 text-[11px] text-[var(--muted)]">
+                Auto-extracts PLC I/O tables, alarm matrices, and section provenance
+              </span>
               <input
-                required
                 type="file"
-                onChange={(e) => setFile(e.target.files?.[0] || null)}
-                className="mt-1 block w-full rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg)] p-3 text-xs text-slate-300"
+                multiple
+                className="hidden"
+                onChange={(e) => setFiles(Array.from(e.target.files || []))}
               />
             </label>
+
             <button
               type="submit"
-              disabled={uploading || !file}
+              disabled={uploading || files.length === 0}
               className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
             >
-              <Upload className="h-4 w-4" />
-              {uploading ? "Processing & Indexing..." : "Upload & Ingest Document"}
+              <UploadCloud className="h-4 w-4" />
+              {uploading ? "Processing & Indexing..." : `Ingest ${files.length || ""} Document(s)`}
             </button>
           </form>
         </section>
 
         {/* Document List */}
         <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
-          <h2 className="mb-4 text-sm font-semibold text-slate-100">
-            Indexed Engineering Knowledge ({docs.length})
-          </h2>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-sm font-semibold text-slate-100">
+              Indexed Engineering Knowledge ({filteredDocs.length})
+            </h2>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+              <input
+                value={docFilter}
+                onChange={(e) => setDocFilter(e.target.value)}
+                placeholder="Filter documents..."
+                className="rounded-lg border border-[var(--border)] bg-[var(--bg)] py-1.5 pl-8 pr-3 text-xs outline-none focus:border-sky-400"
+              />
+            </div>
+          </div>
+
           <div className="space-y-3">
-            {docs.map((doc) => (
+            {filteredDocs.map((doc) => (
               <div
                 key={doc.id}
                 className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4 sm:flex-row sm:items-center"
@@ -297,12 +360,18 @@ export default function DocumentsPage() {
             {detail.versions[0] && (
               <div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3 font-mono text-[11px] text-slate-300">
                 <div>File: {detail.versions[0].file_name}</div>
-                <div>SHA-256: {detail.versions[0].sha256_hash}</div>
+                <div className="truncate">SHA-256: {detail.versions[0].sha256_hash}</div>
                 <div>Extracted Chars: {detail.versions[0].extracted_char_count}</div>
               </div>
             )}
+            <input
+              value={chunkSearch}
+              onChange={(e) => setChunkSearch(e.target.value)}
+              placeholder="Search inside extracted chunks..."
+              className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs outline-none focus:border-sky-400"
+            />
             <div className="space-y-2.5">
-              {detail.chunks_preview.map((ch) => (
+              {filteredChunks.map((ch) => (
                 <div
                   key={ch.id}
                   className="rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-3"

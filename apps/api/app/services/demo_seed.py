@@ -586,6 +586,26 @@ All ForgeTrace diagnostics are strictly read-only. Never force Y012 or Y020 from
             evidence_source="CNC-04_PROFINET_IO_Synthetic.csv",
         )
     )
+    cnc_io_csv = (
+        b"plc_address,signal_name,direction,device_name,channel_or_terminal,description\n"
+        b"I4.1,Coolant_Press_OK,input,Spindle Coolant Manifold,DI-05,Coolant pressure switch 3.5 bar healthy input\n"
+        b"I10.2,GT2_Tolerance_OK,input,Keyence GT2-P12K,PN-Slot3,Bore diameter within +/-0.015mm tolerance\n"
+        b"Q2.3,Coolant_Pump_Run,output,Coolant Pump Contactor,DQ-04,High-pressure spindle coolant pump command\n"
+        b"Q4.0,Fanuc_Load_Permissive,output,Fanuc M-20iD/25,PN-Slot2,Permissive to enter machining envelope when chuck clamped\n"
+    )
+    ingest_document_upload(
+        db,
+        organization_id=organization_id,
+        machine_id=cnc_machine.id,
+        user_id=user_id,
+        title="CNC-04 PROFINET I/O & Interlock Map [SYNTHETIC DEMO]",
+        doc_type="io_list",
+        revision_tag="rev-1.0",
+        filename="CNC-04_PROFINET_IO_Synthetic.csv",
+        content_type="text/csv",
+        data=cnc_io_csv,
+        is_synthetic_demo=True,
+    )
     db.add(
         QualityRecord(
             organization_id=organization_id,

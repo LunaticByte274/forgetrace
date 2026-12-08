@@ -562,6 +562,28 @@ def add_signal(
     return {"id": str(sig.id), "tag_name": sig.tag_name, "address": sig.address}
 
 
+@router.delete("/{machine_id}/io/{io_id}", status_code=204)
+def delete_io_mapping(
+    machine_id: uuid.UUID,
+    io_id: uuid.UUID,
+    ctx: Annotated[OrgContext, Depends(get_org_context)],
+    db: Annotated[Session, Depends(get_db)],
+) -> None:
+    ctx.require_permission("write")
+    _get_machine_or_404(db, ctx.organization_id, machine_id)
+    io_row = db.scalar(
+        select(IOMapping).where(
+            IOMapping.id == io_id,
+            IOMapping.machine_id == machine_id,
+            IOMapping.organization_id == ctx.organization_id,
+        )
+    )
+    if io_row is None:
+        raise HTTPException(status_code=404, detail="I/O mapping not found")
+    db.delete(io_row)
+    db.commit()
+
+
 @router.delete("/{machine_id}/relationships/{relationship_id}", status_code=204)
 def delete_relationship(
     machine_id: uuid.UUID,

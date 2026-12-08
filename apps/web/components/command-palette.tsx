@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -24,6 +24,15 @@ interface SearchResults {
   documents: { id: string; title: string; doc_type: string; href: string }[];
 }
 
+interface FlatItem {
+  key: string;
+  href: string;
+  group: string;
+  primary: string;
+  secondary: string;
+  tag?: string;
+}
+
 export function CommandPalette({
   open,
   onClose,
@@ -34,21 +43,25 @@ export function CommandPalette({
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResults | null>(null);
   const [searching, setSearching] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
 
   useEffect(() => {
     if (open) {
       setTimeout(() => inputRef.current?.focus(), 30);
+      setActiveIndex(0);
     } else {
       setQuery("");
       setResults(null);
+      setActiveIndex(0);
     }
   }, [open]);
 
   useEffect(() => {
     if (!open || !query.trim()) {
       setResults(null);
+      setActiveIndex(0);
       return;
     }
     const timer = setTimeout(async () => {
@@ -58,14 +71,44 @@ export function CommandPalette({
           `/search?q=${encodeURIComponent(query.trim())}`
         );
         setResults(res);
+        setActiveIndex(0);
       } catch {
         setResults(null);
       } finally {
         setSearching(false);
       }
-    }, 180);
+    }, 160);
     return () => clearTimeout(timer);
   }, [open, query]);
+
+  const flatItems = useMemo<FlatItem[]>(() => {
+    if (!query.trim()) {
+      return [
+        { key: "q1", href: "/machines", group: "Workflow", primary: "Open Machine Passports", secondary: "Fleet Registry & Topologies" },
+        { key: "q2", href: "/intelligence", group: "Workflow", primary: "Ask Engineering Intelligence", secondary: "Evidence-Grounded Q&A" },
+        { key: "q3", href: "/troubleshooting", group: "Workflow", primary: "Run Autonomous Troubleshooting", secondary: "Permanent Machine Memory" },
+        { key: "q4", href: "/reports", group: "Workflow", primary: "Compare Revisions & Generate Reports", secondary: "FAT/SAT & Handover Export" },
+      ];
+    }
+    if (!results) return [];
+    const items: FlatItem[] = [];
+    for (const m of results.machines) {
+      items.push({ key: `m-${m.id}`, href: m.href, group: "Machines", tag: m.machine_code, primary: m.name, secondary: m.subtitle });
+    }
+    for (const io of results.io_mappings) {
+      items.push({ key: `io-${io.id}`, href: io.href, group: "PLC I/O Signals", tag: io.plc_address, primary: io.signal_name, secondary: io.device_name });
+    }
+    for (const a of results.alarms) {
+      items.push({ key: `a-${a.id}`, href: a.href, group: "Alarms", tag: a.alarm_code, primary: a.title, secondary: a.severity });
+    }
+    for (const inc of results.incidents) {
+      items.push({ key: `i-${inc.id}`, href: inc.href, group: "Incidents", tag: inc.incident_code, primary: inc.title, secondary: inc.status });
+    }
+    for (const d of results.documents) {
+      items.push({ key: `d-${d.id}`, href: d.href, group: "Documents", primary: d.title, secondary: d.doc_type });
+    }
+    return items;
+  }, [query, results]);
 
   if (!open) return null;
 
@@ -74,8 +117,33 @@ export function CommandPalette({
     router.push(href);
   }
 
+  function handleKeyDown(e: React.KeyboardEvent) {
+    if (e.key === "Escape") {
+      onClose();
+    } else if (e.key === "ArrowDown" && flatItems.length > 0) {
+      e.preventDefault();
+      setActiveIndex((prev) => (prev + 1) % flatItems.length);
+    } else if (e.key === "ArrowUp" && flatItems.length > 0) {
+      e.preventDefault();
+      setActiveIndex((prev) => (prev - 1 + flatItems.length) % flatItems.length);
+    } else if (e.key === "Enter" && flatItems[activeIndex]) {
+      e.preventDefault();
+      go(flatItems[activeIndex].href);
+    }
+  }
+
+  function groupIcon(group: string) {
+    if (group === "Machines") return <Cpu className="h-3.5 w-3.5 text-amber-400" />;
+    if (group === "PLC I/O Signals") return <Radio className="h-3.5 w-3.5 text-sky-400" />;
+    if (group === "Alarms") return <AlertTriangle className="h-3.5 w-3.5 text-red-400" />;
+    if (group === "Incidents") return <Stethoscope className="h-3.5 w-3.5 text-emerald-400" />;
+    if (group === "Documents") return <FileText className="h-3.5 w-3.5 text-slate-400" />;
+    if (group === "Workflow") return <Bot className="h-3.5 w-3.5 text-amber-400" />;
+    return <ClipboardList className="h-3.5 w-3.5 text-sky-400" />;
+  }
+
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-20 px-4">
+    <div className="fixed inset-0 z-50 flex items-start justify-center px-4 pt-20">
       <div className="fixed inset-0 bg-black/75 backdrop-blur-sm" onClick={onClose} />
       <div className="relative z-10 w-full max-w-2xl overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--surface)] shadow-2xl">
         <div className="flex items-center gap-3 border-b border-[var(--border)] px-4 py-3.5">
@@ -84,10 +152,8 @@ export function CommandPalette({
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") onClose();
-            }}
-            placeholder="Search machines, PLC tags (X010, D100), alarms (ALM-101), incidents, docs..."
+            onKeyDown={handleKeyDown}
+            placeholder="Search machines, PLC tags (X010, D100), alarms (ALM-101), incidents..."
             className="flex-1 bg-transparent text-sm text-slate-100 outline-none placeholder:text-slate-500"
           />
           {searching && <span className="font-mono text-[10px] text-sky-300">SEARCHING...</span>}
@@ -97,158 +163,47 @@ export function CommandPalette({
         </div>
 
         <div className="max-h-[26rem] overflow-y-auto p-3">
-          {!query.trim() && (
-            <div className="space-y-1.5">
-              <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
-                Quick Engineering Workflows
-              </div>
-              {[
-                { label: "Open Machine Passports", href: "/machines", icon: Cpu },
-                { label: "Ask Engineering Intelligence", href: "/intelligence", icon: Bot },
-                { label: "Run Autonomous Troubleshooting", href: "/troubleshooting", icon: Stethoscope },
-                { label: "Compare Revisions & Generate Reports", href: "/reports", icon: ClipboardList },
-              ].map((item) => {
-                const Icon = item.icon;
+          {flatItems.length > 0 ? (
+            <div className="space-y-1">
+              {flatItems.map((item, idx) => {
+                const selected = idx === activeIndex;
                 return (
                   <button
-                    key={item.href}
+                    key={item.key}
+                    onMouseEnter={() => setActiveIndex(idx)}
                     onClick={() => go(item.href)}
-                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-xs text-slate-200 hover:bg-white/5"
+                    className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left text-xs transition ${
+                      selected
+                        ? "border border-sky-500/40 bg-sky-500/10"
+                        : "border border-transparent hover:bg-white/5"
+                    }`}
                   >
-                    <Icon className="h-4 w-4 text-amber-400" />
-                    {item.label}
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      {groupIcon(item.group)}
+                      {item.tag && (
+                        <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-300">
+                          {item.tag}
+                        </span>
+                      )}
+                      <span className="truncate font-medium text-slate-100">{item.primary}</span>
+                    </span>
+                    <span className="shrink-0 text-[11px] text-[var(--muted)]">
+                      {item.secondary}
+                    </span>
                   </button>
                 );
               })}
             </div>
-          )}
-
-          {results && (
-            <div className="space-y-4">
-              {results.machines.length > 0 && (
-                <div>
-                  <div className="px-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
-                    Machines
-                  </div>
-                  {results.machines.map((m) => (
-                    <button
-                      key={m.id}
-                      onClick={() => go(m.href)}
-                      className="mt-1 flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs hover:bg-white/5"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Cpu className="h-3.5 w-3.5 text-amber-400" />
-                        <span className="font-mono font-semibold text-amber-300">{m.machine_code}</span>
-                        <span className="text-slate-100">{m.name}</span>
-                      </span>
-                      <span className="text-[11px] text-[var(--muted)]">{m.subtitle}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {results.io_mappings.length > 0 && (
-                <div>
-                  <div className="px-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
-                    PLC I/O Signals
-                  </div>
-                  {results.io_mappings.map((io) => (
-                    <button
-                      key={io.id}
-                      onClick={() => go(io.href)}
-                      className="mt-1 flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs hover:bg-white/5"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Radio className="h-3.5 w-3.5 text-sky-400" />
-                        <span className="font-mono font-semibold text-sky-300">{io.plc_address}</span>
-                        <span className="font-mono text-slate-200">{io.signal_name}</span>
-                      </span>
-                      <span className="text-[11px] text-[var(--muted)]">{io.device_name}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {results.alarms.length > 0 && (
-                <div>
-                  <div className="px-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
-                    Alarms
-                  </div>
-                  {results.alarms.map((a) => (
-                    <button
-                      key={a.id}
-                      onClick={() => go(a.href)}
-                      className="mt-1 flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs hover:bg-white/5"
-                    >
-                      <span className="flex items-center gap-2">
-                        <AlertTriangle className="h-3.5 w-3.5 text-red-400" />
-                        <span className="font-mono text-red-300">{a.alarm_code}</span>
-                        <span className="text-slate-100">{a.title}</span>
-                      </span>
-                      <span className="font-mono text-[10px] uppercase text-[var(--muted)]">
-                        {a.severity}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {results.incidents.length > 0 && (
-                <div>
-                  <div className="px-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
-                    Incidents & Permanent Memory
-                  </div>
-                  {results.incidents.map((inc) => (
-                    <button
-                      key={inc.id}
-                      onClick={() => go(inc.href)}
-                      className="mt-1 flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs hover:bg-white/5"
-                    >
-                      <span className="flex items-center gap-2 truncate">
-                        <Stethoscope className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                        <span className="font-mono text-sky-300">{inc.incident_code}</span>
-                        <span className="truncate text-slate-100">{inc.title}</span>
-                      </span>
-                      <span className="font-mono text-[10px] uppercase text-[var(--muted)]">
-                        {inc.status}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {results.documents.length > 0 && (
-                <div>
-                  <div className="px-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
-                    Documents
-                  </div>
-                  {results.documents.map((d) => (
-                    <button
-                      key={d.id}
-                      onClick={() => go(d.href)}
-                      className="mt-1 flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs hover:bg-white/5"
-                    >
-                      <span className="flex items-center gap-2 truncate">
-                        <FileText className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                        <span className="truncate text-slate-100">{d.title}</span>
-                      </span>
-                      <span className="font-mono text-[10px] text-[var(--muted)]">{d.doc_type}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {results.machines.length === 0 &&
-                results.io_mappings.length === 0 &&
-                results.alarms.length === 0 &&
-                results.incidents.length === 0 &&
-                results.documents.length === 0 && (
-                  <div className="py-8 text-center text-xs text-[var(--muted)]">
-                    No matching machine records found for &ldquo;{query}&rdquo;.
-                  </div>
-                )}
+          ) : query.trim() && !searching ? (
+            <div className="py-8 text-center text-xs text-[var(--muted)]">
+              No matching machine records found for &ldquo;{query}&rdquo;.
             </div>
-          )}
+          ) : null}
+        </div>
+
+        <div className="flex items-center justify-between border-t border-[var(--border)] bg-[var(--bg)] px-4 py-2 font-mono text-[10px] text-[var(--muted)]">
+          <span>↑↓ Navigate • ↵ Open • Esc Close</span>
+          <span>Org-Scoped Search</span>
         </div>
       </div>
     </div>
