@@ -1,22 +1,27 @@
 # ForgeTrace Deployment Guide (`DEPLOYMENT.md`)
 
-ForgeTrace is a two-service modular monolith:
-- **Frontend (`apps/web`)**: Next.js 15 App Router — deploy directly on **Vercel**.
-- **Backend (`apps/api`)**: FastAPI + SQLAlchemy + Alembic — deploy via Docker on **Render**, **Railway**, **Fly.io**, or **Google Cloud Run** backed by **PostgreSQL** (`pgvector` recommended).
+ForgeTrace is configured to deploy **both Frontend (`apps/web`) and Backend (`apps/api`) together as ONE single project on Vercel** (including the free Hobby plan) via **Vercel Services** in `vercel.json`.
 
 ---
 
-## 1. Deploy the Backend (`apps/api`)
+## Option 1: Single-Project Full-Stack Deployment on Vercel (Recommended & Free)
 
-### Option A: Render (via `render.yaml`)
-1. Connect your GitHub repository `https://github.com/LunaticByte274/forgetrace` in Render.
-2. Render detects `render.yaml` and provisions:
-   - `forgetrace-db` (PostgreSQL)
-   - `forgetrace-api` (Docker container running `alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000`)
-3. Set `BACKEND_CORS_ORIGINS` to your Vercel URL (e.g. `https://forgetrace.vercel.app`).
-4. Optionally set `OPENAI_API_KEY` for live LLM synthesis (otherwise `local-grounded-retrieval` runs automatically).
+1. Go to **Vercel** → **Add New Project** → import **`https://github.com/LunaticByte274/forgetrace`**.
+2. **Leave Root Directory EMPTY** (keep repository root `.` so Vercel reads the top-level `vercel.json`).
+3. Click **Deploy**!
+   - Vercel automatically builds `apps/web` (Next.js) and `apps/api` (FastAPI via `vercel_app:app` + `requirements.txt`) in one deployment.
+   - All `/api-proxy/*` requests route directly to FastAPI; all UI routes route to Next.js.
 
-### Option B: Docker / Cloud Run / Any Container Host
+### Important Note on Database Persistence on Vercel
+- **Zero-Config Mode:** If you do not set `DATABASE_URL`, ForgeTrace automatically uses `/tmp/forgetrace_vercel.db` so the site, demo workspace (`APL-01`, `CNC-04`, `WLD-02`), AI intelligence, and troubleshooting work immediately. However, Vercel's `/tmp` storage is ephemeral across cold starts.
+- **Permanent Database (Free Tier):** Attach a free **Neon** or **Supabase** PostgreSQL database (or Vercel Postgres) by adding `DATABASE_URL` in Vercel Project Settings → Environment Variables (`postgres://` and `postgresql://` are automatically normalized to `postgresql+psycopg://`), plus a strong `JWT_SECRET_KEY`.
+- **Optional Live LLM:** Add `OPENAI_API_KEY` in Vercel Environment Variables if you want OpenAI synthesis in addition to `local-grounded-retrieval`.
+
+---
+
+## Option 2: Split Deployment (Docker Backend + Vercel Frontend)
+
+If you prefer a dedicated always-on container for `apps/api`:
 ```bash
 cd apps/api
 docker build -t forgetrace-api .
@@ -26,24 +31,4 @@ docker run -p 8000:8000 \
   -e BACKEND_CORS_ORIGINS="https://your-app.vercel.app" \
   forgetrace-api
 ```
-*Note: `apps/api/app/core/config.py` automatically normalizes `postgres://` and `postgresql://` connection strings to `postgresql+psycopg://`.*
-
----
-
-## 2. Deploy the Frontend on Vercel (`apps/web`)
-
-1. Import `https://github.com/LunaticByte274/forgetrace` in **Vercel**.
-2. Set **Root Directory** to `apps/web` (Framework Preset: `Next.js`).
-3. Add Environment Variable in Vercel Project Settings:
-   - `BACKEND_API_URL` = `https://your-forgetrace-api-url` (no trailing slash)
-   - `NEXT_PUBLIC_API_URL` = `https://your-forgetrace-api-url`
-4. Deploy! All browser calls go to same-origin `/api-proxy/*`, which Next.js rewrites to your FastAPI backend.
-
----
-
-## 3. Production Security Checklist
-
-- Rotate `JWT_SECRET_KEY` to a 32+ character random secret.
-- Restrict `BACKEND_CORS_ORIGINS` to exact production frontend origins.
-- Run PostgreSQL behind TLS and mount persistent storage (or an S3-compatible bucket) for uploaded documents.
-- Keep ForgeTrace strictly **read-only** with respect to industrial OT networks.
+Then deploy `apps/web` on Vercel with `Root Directory = apps/web` and `BACKEND_API_URL=https://your-backend-url`.

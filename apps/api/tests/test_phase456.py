@@ -115,3 +115,18 @@ def test_phase6_enterprise_sites_agents_and_webhooks(test_client: TestClient) ->
     prev = test_client.post(f"/enterprise/integrations/{ints[0]['id']}/preview-payload", headers=headers)
     assert prev.status_code == 200
     assert len(prev.json()["hmac_sha256_signature"]) == 64
+
+
+def test_vercel_unified_entrypoint_strips_api_proxy_prefix() -> None:
+    from fastapi.testclient import TestClient
+
+    import vercel_app
+
+    client = TestClient(vercel_app.app)
+    res_proxy = client.get("/api-proxy/health")
+    assert res_proxy.status_code == 200
+    assert res_proxy.json()["status"] == "ok"
+
+    res_direct = client.get("/health")
+    assert res_direct.status_code == 200
+    assert res_direct.json()["status"] == "ok"
