@@ -13,6 +13,11 @@ def test_demo_session_endpoint_and_overview(test_client: TestClient) -> None:
         "X-Organization-Id": data["default_organization_id"],
     }
 
+    me = test_client.get("/auth/me", headers={"Authorization": headers["Authorization"]})
+    assert me.status_code == 200, me.text
+    assert me.json()["email"] == "demo.engineer@forgetrace.io"
+    assert len(me.json()["organizations"]) >= 1
+
     ov = test_client.get("/overview", headers=headers)
     assert ov.status_code == 200
     ov_data = ov.json()

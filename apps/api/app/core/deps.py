@@ -64,6 +64,12 @@ def get_current_user(
         raise credentials_error from None
 
     user = db.get(User, user_id)
+    if user is None and payload.get("demo") is True and settings.database_url.startswith("sqlite"):
+        from app.routers.auth import DEMO_USER_ID, ensure_demo_workspace
+
+        if user_id == DEMO_USER_ID:
+            user, _ = ensure_demo_workspace(db)
+            db.commit()
     if user is None or not user.is_active:
         raise credentials_error
     return user

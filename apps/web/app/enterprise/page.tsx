@@ -245,8 +245,13 @@ export default function EnterprisePage() {
                 </div>
                 <button
                   onClick={async () => {
-                    await apiFetch(`/enterprise/sites/${s.id}`, { method: "DELETE" });
-                    await loadAll();
+                    try {
+                      await apiFetch(`/enterprise/sites/${s.id}`, { method: "DELETE" });
+                      notify("Site deleted", "info");
+                      await loadAll();
+                    } catch (err) {
+                      notify(err instanceof Error ? err.message : "Failed to delete site", "error");
+                    }
                   }}
                   className="rounded p-1.5 text-slate-500 hover:text-red-300"
                 >

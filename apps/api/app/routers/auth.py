@@ -96,14 +96,18 @@ def login(payload: LoginRequest, db: Annotated[Session, Depends(get_db)]) -> Tok
     )
 
 
-@router.post("/demo-session", response_model=TokenResponse)
-def create_demo_session(db: Annotated[Session, Depends(get_db)]) -> TokenResponse:
-    """Provision or resume an isolated synthetic demonstration workspace pre-seeded with APL-01."""
-    demo_email = "demo.engineer@forgetrace.local"
-    user = db.scalar(select(User).where(User.email == demo_email))
+DEMO_USER_ID = uuid.UUID("00000000-0000-4000-8000-000000000002")
+DEMO_ORG_ID = uuid.UUID("00000000-0000-4000-8000-000000000001")
+DEMO_EMAIL = "demo.engineer@forgetrace.io"
+
+
+def ensure_demo_workspace(db: Session) -> tuple[User, Membership]:
+    """Idempotently provision the synthetic demo user, organization, and APL-01/CNC-04/WLD-02 factory."""
+    user = db.get(User, DEMO_USER_ID) or db.scalar(select(User).where(User.email == DEMO_EMAIL))
     if user is None:
         user = User(
-            email=demo_email,
+            id=DEMO_USER_ID,
+            email=DEMO_EMAIL,
             full_name="R. Kulkarni (Demo Controls Engineer)",
             password_hash=hash_password(uuid.uuid4().hex),
         )
@@ -112,12 +116,15 @@ def create_demo_session(db: Annotated[Session, Depends(get_db)]) -> TokenRespons
 
     membership = db.scalar(select(Membership).where(Membership.user_id == user.id))
     if membership is None:
-        org = Organization(
-            name="ForgeTrace Synthetic Automation Integrators",
-            slug=f"demo-integrators-{uuid.uuid4().hex[:6]}",
-        )
-        db.add(org)
-        db.flush()
+        org = db.get(Organization, DEMO_ORG_ID)
+        if org is None:
+            org = Organization(
+                id=DEMO_ORG_ID,
+                name="ForgeTrace Synthetic Automation Integrators",
+                slug="demo-integrators-synthetic",
+            )
+            db.add(org)
+            db.flush()
         membership = Membership(organization_id=org.id, user_id=user.id, role="owner")
         db.add(membership)
         db.flush()
@@ -127,6 +134,13 @@ def create_demo_session(db: Annotated[Session, Depends(get_db)]) -> TokenRespons
         organization_id=membership.organization_id,
         user_id=user.id,
     )
+    return user, membership
+
+
+@router.post("/demo-session", response_model=TokenResponse)
+def create_demo_session(db: Annotated[Session, Depends(get_db)]) -> TokenResponse:
+    """Provision or resume an isolated synthetic demonstration workspace pre-seeded with APL-01."""
+    user, membership = ensure_demo_workspace(db)
     record_audit_event(
         db,
         action="auth.demo_session",
@@ -137,7 +151,7 @@ def create_demo_session(db: Annotated[Session, Depends(get_db)]) -> TokenRespons
     )
     db.commit()
 
-    token = create_access_token(str(user.id))
+    token = create_access_token(str(user.id), extra_claims={"demo": True})
     return TokenResponse(
         access_token=token,
         default_organization_id=str(membership.organization_id),
