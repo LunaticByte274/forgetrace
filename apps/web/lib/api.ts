@@ -58,11 +58,17 @@ export async function apiFetch<T>(
 
   if (!res.ok) {
     let msg = `Request failed (${res.status})`;
-    try {
-      const errData = await res.json();
-      msg = errData.detail || errData.message || msg;
-    } catch {
-      // ignore json parse error
+    const contentType = res.headers.get("content-type") || "";
+    if (contentType.includes("application/json")) {
+      try {
+        const errData = await res.json();
+        msg = errData.detail || errData.message || msg;
+      } catch {
+        // ignore json parse error
+      }
+    } else if (res.status >= 502) {
+      msg =
+        "Backend API is unreachable. Ensure the FastAPI service is running and BACKEND_API_URL / NEXT_PUBLIC_API_URL is configured.";
     }
     throw new ApiError(msg, res.status);
   }

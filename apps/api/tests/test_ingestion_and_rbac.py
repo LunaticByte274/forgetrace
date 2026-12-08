@@ -207,3 +207,12 @@ def test_search_analytics_audit_and_enhanced_workflows(test_client: TestClient) 
     dl = test_client.get(f"/documents/{docs[0]['id']}/download", headers=headers)
     assert dl.status_code == 200
     assert len(dl.content) > 0
+
+
+def test_database_url_normalization_for_paas() -> None:
+    from app.core.config import Settings
+
+    s1 = Settings(database_url="postgres://u:p@host:5432/db")
+    s2 = Settings(database_url="postgresql://u:p@host:5432/db")
+    assert s1.database_url == "postgresql+psycopg://u:p@host:5432/db"
+    assert s2.database_url == "postgresql+psycopg://u:p@host:5432/db"
