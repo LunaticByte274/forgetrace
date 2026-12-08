@@ -1,6 +1,13 @@
 from app.models.audit import AuditLog
 from app.models.base import Base
 from app.models.document import Document, DocumentChunk, DocumentVersion, IngestionJob
+from app.models.enterprise import (
+    AgentConfig,
+    EnterpriseIntegration,
+    IndustrialConnector,
+    ProductionRun,
+    TelemetryEvent,
+)
 from app.models.intelligence import AIEvaluation, Conversation, GeneratedReport, Message
 from app.models.machine import (
     AlarmDefinition,
@@ -22,6 +29,7 @@ from app.models.user import User
 
 __all__ = [
     "AIEvaluation",
+    "AgentConfig",
     "AlarmDefinition",
     "AuditLog",
     "Base",
@@ -32,10 +40,12 @@ __all__ = [
     "DocumentChunk",
     "DocumentVersion",
     "EngineeringChange",
+    "EnterpriseIntegration",
     "GeneratedReport",
     "IOMapping",
     "Incident",
     "IncidentEvent",
+    "IndustrialConnector",
     "IngestionJob",
     "Machine",
     "MachineSignal",
@@ -43,8 +53,10 @@ __all__ = [
     "Membership",
     "Message",
     "Organization",
+    "ProductionRun",
     "Project",
     "QualityRecord",
     "Site",
+    "TelemetryEvent",
     "User",
 ]

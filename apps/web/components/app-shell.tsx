@@ -7,14 +7,17 @@ import {
   Activity,
   AlertTriangle,
   Bot,
+  Building2,
   CheckCircle2,
   ClipboardList,
   Cpu,
+  Factory,
   FileText,
   FolderKanban,
   LayoutDashboard,
   LogOut,
   Menu,
+  Radio,
   Search,
   Settings,
   ShieldCheck,
@@ -25,7 +28,7 @@ import { CommandPalette } from "@/components/command-palette";
 import { ForgeTraceLogo, SkeletonBlock } from "@/components/ui-primitives";
 import { useWorkspace } from "@/components/workspace-provider";
 
-const NAV_ITEMS = [
+const CORE_NAV_ITEMS = [
   { href: "/", label: "Overview", icon: LayoutDashboard },
   { href: "/machines", label: "Machines", icon: Cpu },
   { href: "/projects", label: "Projects", icon: FolderKanban },
@@ -34,8 +37,16 @@ const NAV_ITEMS = [
   { href: "/incidents", label: "Incidents", icon: AlertTriangle },
   { href: "/documents", label: "Documents", icon: FileText },
   { href: "/reports", label: "Reports & Changes", icon: ClipboardList },
+];
+
+const PLATFORM_NAV_ITEMS = [
+  { href: "/connectivity", label: "Industrial Connectivity", icon: Radio },
+  { href: "/factory", label: "Factory Intelligence", icon: Factory },
+  { href: "/enterprise", label: "Enterprise & Agents", icon: Building2 },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
+
+const NAV_ITEMS = [...CORE_NAV_ITEMS, ...PLATFORM_NAV_ITEMS];
 
 export function AppShell({
   title,
@@ -118,28 +129,57 @@ export function AppShell({
           </div>
         </Link>
 
-        <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active =
-              item.href === "/"
-                ? pathname === "/"
-                : pathname === item.href || pathname.startsWith(`${item.href}/`);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition ${
-                  active
-                    ? "border border-amber-500/30 bg-amber-500/10 font-medium text-amber-300 shadow-sm"
-                    : "border border-transparent text-slate-300 hover:bg-white/[0.04] hover:text-white"
-                }`}
-              >
-                <Icon className={`h-4 w-4 ${active ? "text-amber-400" : "text-slate-400"}`} />
-                {item.label}
-              </Link>
-            );
-          })}
+        <nav className="flex-1 space-y-4 overflow-y-auto px-3 py-4">
+          <div className="space-y-1">
+            <div className="px-3 pb-1 font-mono text-[10px] uppercase tracking-wider text-[var(--muted)]">
+              Core Engineering
+            </div>
+            {CORE_NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active =
+                item.href === "/"
+                  ? pathname === "/"
+                  : pathname === item.href || pathname.startsWith(`${item.href}/`);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${
+                    active
+                      ? "border border-amber-500/30 bg-amber-500/10 font-medium text-amber-300 shadow-sm"
+                      : "border border-transparent text-slate-300 hover:bg-white/[0.04] hover:text-white"
+                  }`}
+                >
+                  <Icon className={`h-4 w-4 ${active ? "text-amber-400" : "text-slate-400"}`} />
+                  {item.label}
+                </Link>
+              );
+            })}
+          </div>
+
+          <div className="space-y-1 border-t border-[var(--border)] pt-3">
+            <div className="px-3 pb-1 font-mono text-[10px] uppercase tracking-wider text-[var(--muted)]">
+              Connected Factory & Enterprise
+            </div>
+            {PLATFORM_NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${
+                    active
+                      ? "border border-sky-500/30 bg-sky-500/10 font-medium text-sky-300 shadow-sm"
+                      : "border border-transparent text-slate-300 hover:bg-white/[0.04] hover:text-white"
+                  }`}
+                >
+                  <Icon className={`h-4 w-4 ${active ? "text-sky-400" : "text-slate-400"}`} />
+                  {item.label}
+                </Link>
+              );
+            })}
+          </div>
         </nav>
 
         <div className="space-y-3 border-t border-[var(--border)] p-3">

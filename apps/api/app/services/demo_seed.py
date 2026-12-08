@@ -1,8 +1,16 @@
 import uuid
-from datetime import date, datetime, UTC
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
+from app.models.enterprise import (
+    AgentConfig,
+    EnterpriseIntegration,
+    IndustrialConnector,
+    ProductionRun,
+    TelemetryEvent,
+)
 
 from app.models.machine import (
     Component,
@@ -676,6 +684,207 @@ All ForgeTrace diagnostics are strictly read-only. Never force Y012 or Y020 from
             sample_size=250,
             notes="[SYNTHETIC DEMO] SAT trial coupon run.",
             is_synthetic_demo=True,
+        )
+    )
+
+    # Phase 4: Read-Only OPC UA & MQTT Connectors + Synthetic Telemetry Trends
+    conn_apl = IndustrialConnector(
+        organization_id=organization_id,
+        machine_id=machine.id,
+        name="APL-01 Mitsubishi SLMP / OPC UA Read-Only Bridge [SYNTHETIC DEMO]",
+        protocol="opc_ua",
+        endpoint_url="opc.tcp://192.168.10.10:4840/forgetrace-readonly-demo",
+        access_mode="read_only",
+        polling_interval_sec=15,
+        subscribed_nodes_json=["ns=2;s=APL01.X010", "ns=2;s=APL01.D100", "ns=2;s=APL01.VFD_Amps"],
+        status="simulated_active",
+        last_polled_at=datetime.now(UTC),
+        is_synthetic_demo=True,
+    )
+    conn_cnc = IndustrialConnector(
+        organization_id=organization_id,
+        machine_id=cnc_machine.id,
+        name="CNC-04 PROFINET MQTT Telemetry Listener [SYNTHETIC DEMO]",
+        protocol="mqtt",
+        endpoint_url="mqtts://broker.plant.synthetic:8883/cnc04/readonly/#",
+        access_mode="read_only",
+        polling_interval_sec=10,
+        subscribed_nodes_json=["cnc04/spindle/vibration_mms", "cnc04/coolant/pressure_bar"],
+        status="simulated_active",
+        last_polled_at=datetime.now(UTC),
+        is_synthetic_demo=True,
+    )
+    db.add_all([conn_apl, conn_cnc])
+    db.flush()
+
+    now = datetime.now(UTC)
+    apl_series = [3.4, 3.5, 3.6, 3.8, 3.7, 4.1, 4.5, 3.9]
+    for idx, amp in enumerate(apl_series):
+        ts = now - timedelta(minutes=(len(apl_series) - idx) * 15)
+        db.add(
+            TelemetryEvent(
+                organization_id=organization_id,
+                machine_id=machine.id,
+                connector_id=conn_apl.id,
+                metric_name="motor_current_a",
+                metric_value=amp,
+                unit="A",
+                event_severity="warning" if amp >= 4.5 else "normal",
+                source_protocol="opc_ua_synthetic",
+                recorded_at=ts,
+                is_synthetic_demo=True,
+            )
+        )
+        db.add(
+            TelemetryEvent(
+                organization_id=organization_id,
+                machine_id=machine.id,
+                connector_id=conn_apl.id,
+                metric_name="power_kw",
+                metric_value=round(amp * 0.72, 2),
+                unit="kW",
+                event_severity="normal",
+                source_protocol="opc_ua_synthetic",
+                recorded_at=ts,
+                is_synthetic_demo=True,
+            )
+        )
+    for idx, vib in enumerate([1.2, 1.3, 1.4, 1.8, 2.3, 2.7]):
+        ts = now - timedelta(minutes=(6 - idx) * 20)
+        db.add(
+            TelemetryEvent(
+                organization_id=organization_id,
+                machine_id=cnc_machine.id,
+                connector_id=conn_cnc.id,
+                metric_name="spindle_vibration_mms",
+                metric_value=vib,
+                unit="mm/s",
+                event_severity="warning" if vib >= 2.5 else "normal",
+                source_protocol="mqtt_synthetic",
+                recorded_at=ts,
+                is_synthetic_demo=True,
+            )
+        )
+
+    # Phase 5: Production Shift Runs for OEE, Bottleneck, Energy & What-If Simulation
+    db.add_all(
+        [
+            ProductionRun(
+                organization_id=organization_id,
+                machine_id=machine.id,
+                shift_code="SHIFT-A-APL01",
+                planned_runtime_min=480.0,
+                downtime_min=46.0,
+                downtime_reason="Keyence IV3 handshake timeout (ALM-101)",
+                actual_units=11200,
+                defect_units=28,
+                ideal_cycle_sec=2.1,
+                energy_kwh=94.5,
+                is_synthetic_demo=True,
+            ),
+            ProductionRun(
+                organization_id=organization_id,
+                machine_id=machine.id,
+                shift_code="SHIFT-B-APL01",
+                planned_runtime_min=480.0,
+                downtime_min=18.0,
+                downtime_reason="Carton magazine reload",
+                actual_units=12450,
+                defect_units=19,
+                ideal_cycle_sec=2.1,
+                energy_kwh=91.0,
+                is_synthetic_demo=True,
+            ),
+            ProductionRun(
+                organization_id=organization_id,
+                machine_id=cnc_machine.id,
+                shift_code="SHIFT-A-CNC04",
+                planned_runtime_min=480.0,
+                downtime_min=62.0,
+                downtime_reason="Coolant strainer check & tool offset",
+                actual_units=580,
+                defect_units=2,
+                ideal_cycle_sec=38.0,
+                energy_kwh=218.0,
+                is_synthetic_demo=True,
+            ),
+            ProductionRun(
+                organization_id=organization_id,
+                machine_id=wld_machine.id,
+                shift_code="SAT-TRIAL-WLD02",
+                planned_runtime_min=240.0,
+                downtime_min=35.0,
+                downtime_reason="Seam tracker calibration",
+                actual_units=245,
+                defect_units=4,
+                ideal_cycle_sec=44.0,
+                energy_kwh=142.0,
+                is_synthetic_demo=True,
+            ),
+        ]
+    )
+
+    # Phase 6: Configurable Specialized Industrial Agents (strictly ot_write_permitted=False)
+    db.add_all(
+        [
+            AgentConfig(
+                organization_id=organization_id,
+                agent_type="engineering",
+                name="Engineering Intelligence Agent",
+                description="Analyzes I/O maps, electrical revisions, and component dependencies with source citations.",
+                allowed_scopes_json=["read_machines", "read_documents", "read_io_mappings"],
+                ot_write_permitted=False,
+                is_enabled=True,
+            ),
+            AgentConfig(
+                organization_id=organization_id,
+                agent_type="maintenance",
+                name="Maintenance & Memory Agent",
+                description="Cross-references active faults against verified resolutions in Permanent Machine Memory.",
+                allowed_scopes_json=["read_incidents", "read_maintenance", "read_telemetry"],
+                ot_write_permitted=False,
+                is_enabled=True,
+            ),
+            AgentConfig(
+                organization_id=organization_id,
+                agent_type="quality",
+                name="Quality Intelligence Agent",
+                description="Tracks defect frequency by inspection station and correlates with batch history.",
+                allowed_scopes_json=["read_quality", "read_machines"],
+                ot_write_permitted=False,
+                is_enabled=True,
+            ),
+            AgentConfig(
+                organization_id=organization_id,
+                agent_type="production",
+                name="Production Bottleneck Agent",
+                description="Identifies shift downtime drivers and throughput bottlenecks across lines.",
+                allowed_scopes_json=["read_production_runs", "read_machines"],
+                ot_write_permitted=False,
+                is_enabled=True,
+            ),
+            AgentConfig(
+                organization_id=organization_id,
+                agent_type="energy",
+                name="Energy Efficiency Agent",
+                description="Monitors kWh/unit energy intensity across machines and shift runs.",
+                allowed_scopes_json=["read_production_runs", "read_telemetry"],
+                ot_write_permitted=False,
+                is_enabled=True,
+            ),
+        ]
+    )
+
+    # Phase 6: Sample ERP/CMMS Outbound Webhook Connector
+    db.add(
+        EnterpriseIntegration(
+            organization_id=organization_id,
+            name="SAP PM / CMMS Sync Webhook [SYNTHETIC DEMO]",
+            system_type="cmms",
+            endpoint_url="https://erp.example-plant.invalid/api/v1/forgetrace-webhook",
+            subscribed_events_json=["incident.confirmed", "engineering_change.approved"],
+            is_enabled=True,
+            last_status="ready_preview_only",
         )
     )
 

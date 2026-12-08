@@ -1,28 +1,17 @@
 # ForgeTrace Implementation Status (`IMPLEMENTATION_STATUS.md`)
 
-*Last updated: 2026-12-08 after full-featured UI/UX & API upgrade pass.*
+*Last updated: 2026-12-09 after full Phase 1–6 completion and verification.*
 
 ## Current Stage
-**MVP + Full-Featured Industrial Command Center Complete & Verified Locally.**
+**Phases 1–6 Complete & Verified Locally (MVP + Industrial Connectivity + Factory Optimization + Enterprise Governance).**
 
-## Completed Features
-- **Authentication, Organizations, RBAC & Governance:** Registration, Login, Profile, Demo Workspace provisioning (`/auth/demo-session`), Organization switching & creation, Member Invite/Role management (`owner`, `admin`, `engineer`, `viewer`), secret-redacted Audit Log (`/audit`), and JWT + bcrypt security.
-- **Sites, Projects & Full Machine Registry:** Project management (`/projects`), Machine CRUD (`GET`/`POST`/`PATCH`/`DELETE /machines`), and safe delete confirmation.
-- **8-Tab Machine Passport + Interactive SVG Topology:**
-  - Technical Identity & Automation Stack Overview
-  - Interactive SVG Control & Signal Topology Diagram (`TopologyGraph`) with clickable component inspection
-  - Full CRUD for Components, Verified Component Relationships, PLC Signals/I/O Mappings, Alarm Definitions, Maintenance Records, and Quality Batches
-  - Machine-scoped Document Upload & Original File Download (`/documents/{id}/download`)
-  - Scoped Engineering Intelligence Q&A, Incidents, and Audit Timeline
-- **Document Intelligence & Ingestion:** Validated upload (`.pdf`, `.csv`, `.xlsx`, `.md`, `.txt`, `.json`, `.yaml`, `.yml`, `.png`, `.jpg`), SHA-256 deduplication, prompt-injection neutralization, chunking with page/section/sheet/cell provenance, and automatic I/O & alarm table extraction.
-- **Global Command Search (`Cmd+K` / `GET /search`):** Cross-entity search across machines, components, I/O tags, alarms, documents, and incidents.
-- **Evidence-Grounded Engineering Intelligence & Persistent Threads:** Hybrid retrieval, 8-section structured answers with verified citations, missing-evidence refusal, prompt-injection blocking, saved conversation history (`/intelligence/conversations`), and built-in AI evaluation benchmark (`/intelligence/evaluations/run`).
-- **Autonomous Troubleshooting & Permanent Machine Memory:** Incident reporting, AI diagnostic workflow + read-only interactive checklist, engineer observation notes (`/incidents/{id}/notes`), and confirmed root-cause/corrective-action resolution (`/incidents/{id}/confirm`).
-- **Engineering Change Intelligence & Reporting:** Revision comparison (`/changes/compare`), interactive FAT/SAT checklist toggles (`/changes/{id}/checklist/{test_id}/toggle`), ECN sign-off (`/changes/{id}/approve`), formatted Markdown report viewer, and `.md` export.
-- **3-Machine Synthetic Demonstration Factory (`[SYNTHETIC DEMO]`):** `APL-01` (Mitsubishi iQ-R + Keyence IV3 + Cognex + Epson SCARA), `CNC-04` (Siemens S7-1500 + Fanuc + Keyence GT2), and `WLD-02` (CompactLogix + Yaskawa Motoman + Cognex 9912).
-- **Real Workspace Analytics (`/analytics`):** Commissioning distribution, incident resolution breakdown, and batch quality defect rates derived strictly from DB rows.
+## Completed Modules
+- **Phase 1–3 (Core Machine Intelligence MVP):** Auth, Multi-Tenant RBAC, Projects, Machine Registry, 8-tab Machine Passport + interactive SVG Topology, Document Intelligence (PDF/CSV/XLSX/MD/TXT/JSON/YAML/Images + provenance + prompt-injection defense), Hybrid Evidence-Grounded AI Assistant + Evaluation Suite, Autonomous Troubleshooting & Permanent Machine Memory, Revision Diffing + FAT/SAT checklists, and Technical Reports.
+- **Phase 4 (Industrial Connectivity — Read-Only):** `industrial_connectors` & `telemetry_events` tables, strict `access_mode=read_only` enforcement, SSRF endpoint protection, explicit `403` OT write-block endpoint, read-only telemetry ingestion, `[SYNTHETIC DEMO]` connector simulation, and historical signal trend charts (`/connectivity`).
+- **Phase 5 (Factory Intelligence):** `production_runs` model, real OEE (`Availability × Performance × Quality`), bottleneck & downtime Pareto rankings, energy intensity (`kWh/unit`), statistical predictive risk scoring with explicit sample/limitation disclosures, and Digital-Twin What-If Simulator (`/factory`).
+- **Phase 6 (Enterprise Platform & Production Hardening):** Multi-site management (`sites` rollups), configurable read-only Specialized Agents (`engineering`, `maintenance`, `quality`, `production`, `energy`), signed ERP/MES/CMMS webhooks with SSRF protection (`/enterprise`), sliding-window rate limiting middleware, PaaS DB URL normalization, Docker/Render/Vercel/GitHub CI configs.
 
 ## Tests Executed & Verified Results
-- **Backend Linter (`ruff check app tests`):** Passed (0 errors).
-- **Backend Pytest Suite (`pytest -v`):** **8 passed, 0 failed** (`2.05s`) covering health, 14-step MVP + Scenarios A–E, AI evaluation suite (`4/4`), cross-tenant isolation, RBAC `viewer` enforcement, XLSX/corrupt-PDF handling, prompt-injection defense, global search, analytics, audit log, incident notes, FAT/SAT toggles, ECN approval, and document download.
-- **Frontend Typecheck & Production Build (`npm run typecheck && npm run build`):** Passed (0 TypeScript errors, 13/13 Next.js routes compiled).
+- **Backend Linter (`ruff check app tests`):** Passed (`0` errors).
+- **Backend Pytest Suite (`pytest -v`):** **12 passed, 0 failed** (`~2.4s`) covering Phases 1–6, security/RBAC/cross-tenant isolation, document validation/prompt-injection defense, AI evaluation benchmark, OT write blocking, OEE/What-If math, and enterprise agents/webhooks.
+- **Frontend Typecheck & Production Build (`npm run typecheck && npm run build`):** Passed (`0` TypeScript errors, `16/16` Next.js routes compiled).
