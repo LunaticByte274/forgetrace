@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { ClipboardList, Download, FileDiff, Sparkles } from "lucide-react";
+import { CheckCircle2, ClipboardList, Download, FileDiff, ShieldCheck, Sparkles } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { MarkdownViewer } from "@/components/markdown-viewer";
 import { useWorkspace } from "@/components/workspace-provider";
 import { apiFetch } from "@/lib/api";
 import type { EngineeringChangeItem, Machine, ReportItem } from "@/lib/types";
@@ -14,10 +15,11 @@ export default function ReportsAndChangesPage() {
   const [reportType, setReportType] = useState("handover_report");
   const [reports, setReports] = useState<ReportItem[]>([]);
   const [activeReport, setActiveReport] = useState<ReportItem | null>(null);
+  const [rawMode, setRawMode] = useState(false);
   const [generating, setGenerating] = useState(false);
 
   // Engineering Change diff state
-  const [changes, setChanges] = useState<EngineeringChangeItem[]>([]);
+  const [changes, setChanges] = useState<(EngineeringChangeItem & { approved_by?: string | null })[]>([]);
   const [baseRev, setBaseRev] = useState("rev-1.0");
   const [targetRev, setTargetRev] = useState("rev-1.1");
   const [diffTitle, setDiffTitle] = useState("Compare Baseline Rev 1.0 vs Rev 1.1 I/O Table");
@@ -29,7 +31,7 @@ export default function ReportsAndChangesPage() {
       const [mList, rList, cList] = await Promise.all([
         apiFetch<Machine[]>("/machines"),
         apiFetch<ReportItem[]>("/reports"),
-        apiFetch<EngineeringChangeItem[]>("/changes"),
+        apiFetch<(EngineeringChangeItem & { approved_by?: string | null })[]>("/changes"),
       ]);
       setMachines(mList);
       setReports(rList);
@@ -86,6 +88,31 @@ export default function ReportsAndChangesPage() {
     }
   }
 
+  async function handleToggleCheck(changeId: string, testId: string) {
+    try {
+      const updated = await apiFetch<EngineeringChangeItem & { approved_by?: string | null }>(
+        `/changes/${changeId}/checklist/${encodeURIComponent(testId)}/toggle`,
+        { method: "POST" }
+      );
+      setChanges((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Failed to update FAT/SAT item", "error");
+    }
+  }
+
+  async function handleApproveChange(changeId: string) {
+    try {
+      const updated = await apiFetch<EngineeringChangeItem & { approved_by?: string | null }>(
+        `/changes/${changeId}/approve`,
+        { method: "POST" }
+      );
+      setChanges((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      notify(`Signed off ${updated.change_code}`, "success");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Approval failed", "error");
+    }
+  }
+
   function downloadMarkdown(rep: ReportItem) {
     const blob = new Blob([rep.content_markdown], { type: "text/markdown;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -99,9 +126,8 @@ export default function ReportsAndChangesPage() {
   return (
     <AppShell
       title="Technical Reports & Engineering Changes"
-      subtitle="Scenario D revision comparisons with FAT/SAT checklists and Scenario E source-attributed handover reports."
+      subtitle="Scenario D revision comparisons with interactive FAT/SAT checklists and Scenario E source-attributed handover reports."
     >
-      {/* Top Controls */}
       <div className="mb-6 grid gap-6 lg:grid-cols-2">
         {/* Scenario E: Report Generator */}
         <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
@@ -183,19 +209,26 @@ export default function ReportsAndChangesPage() {
 
       {/* Main Split: Reports Preview & Engineering Changes */}
       <div className="grid gap-6 xl:grid-cols-2">
-        {/* Report Preview */}
         <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-slate-100">
               Generated Reports ({reports.length})
             </h2>
             {activeReport && (
-              <button
-                onClick={() => downloadMarkdown(activeReport)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs text-slate-200 hover:bg-white/5"
-              >
-                <Download className="h-3.5 w-3.5" /> Export .md
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setRawMode((v) => !v)}
+                  className="rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-xs text-slate-300 hover:bg-white/5"
+                >
+                  {rawMode ? "Formatted View" : "Raw Markdown"}
+                </button>
+                <button
+                  onClick={() => downloadMarkdown(activeReport)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs text-slate-200 hover:bg-white/5"
+                >
+                  <Download className="h-3.5 w-3.5" /> Export .md
+                </button>
+              </div>
             )}
           </div>
 
@@ -216,9 +249,15 @@ export default function ReportsAndChangesPage() {
           </div>
 
           {activeReport ? (
-            <pre className="max-h-[34rem] overflow-y-auto whitespace-pre-wrap rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 font-mono text-[11px] leading-5 text-slate-200">
-              {activeReport.content_markdown}
-            </pre>
+            <div className="max-h-[38rem] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--bg)] p-5">
+              {rawMode ? (
+                <pre className="whitespace-pre-wrap font-mono text-[11px] leading-5 text-slate-200">
+                  {activeReport.content_markdown}
+                </pre>
+              ) : (
+                <MarkdownViewer markdown={activeReport.content_markdown} />
+              )}
+            </div>
           ) : (
             <div className="text-xs text-[var(--muted)]">
               Click Generate Report above to build a source-attributed document.
@@ -226,7 +265,7 @@ export default function ReportsAndChangesPage() {
           )}
         </section>
 
-        {/* Revision Diffs */}
+        {/* Revision Diffs + Interactive FAT/SAT */}
         <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
           <h2 className="mb-4 text-sm font-semibold text-slate-100">
             Engineering Change & FAT/SAT Records ({changes.length})
@@ -239,9 +278,23 @@ export default function ReportsAndChangesPage() {
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-mono font-semibold text-amber-300">{ch.change_code}</span>
-                  <span className="font-mono text-sky-300">
-                    {ch.base_revision} → {ch.target_revision}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-sky-300">
+                      {ch.base_revision} → {ch.target_revision}
+                    </span>
+                    {ch.approved_by ? (
+                      <span className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
+                        <ShieldCheck className="h-3 w-3" /> Approved by {ch.approved_by}
+                      </span>
+                    ) : (
+                      <button
+                        onClick={() => handleApproveChange(ch.id)}
+                        className="rounded border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] text-amber-200 hover:bg-amber-500/25"
+                      >
+                        Approve ECN
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="mt-1.5 text-sm font-medium text-slate-100">{ch.title}</div>
                 <p className="mt-1 text-[var(--muted)]">{ch.impact_assessment}</p>
@@ -275,16 +328,37 @@ export default function ReportsAndChangesPage() {
                 {ch.fat_sat_checklist_json?.length > 0 && (
                   <div className="mt-3">
                     <div className="font-mono text-[10px] uppercase text-[var(--muted)]">
-                      Generated FAT/SAT Regression Checks
+                      Interactive FAT/SAT Regression Checks (Click to toggle pass/pending)
                     </div>
-                    <ul className="mt-1 space-y-1 text-[11px] text-slate-300">
-                      {ch.fat_sat_checklist_json.map((chk) => (
-                        <li key={chk.test_id}>
-                          • <span className="font-mono text-sky-300">{chk.test_id}</span>:{" "}
-                          {chk.description}
-                        </li>
-                      ))}
-                    </ul>
+                    <div className="mt-1.5 space-y-1.5">
+                      {ch.fat_sat_checklist_json.map((chk) => {
+                        const passed = chk.status === "passed";
+                        return (
+                          <button
+                            key={chk.test_id}
+                            onClick={() => handleToggleCheck(ch.id, chk.test_id)}
+                            className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-[11px] transition ${
+                              passed
+                                ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-100"
+                                : "border-[var(--border)] bg-[var(--bg)] text-slate-300 hover:border-sky-500/30"
+                            }`}
+                          >
+                            <span>
+                              <span className="font-mono text-sky-300">{chk.test_id}</span>:{" "}
+                              {chk.description}
+                            </span>
+                            <span
+                              className={`inline-flex shrink-0 items-center gap-1 font-mono text-[10px] uppercase ${
+                                passed ? "text-emerald-300" : "text-amber-300"
+                              }`}
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              {chk.status}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </div>

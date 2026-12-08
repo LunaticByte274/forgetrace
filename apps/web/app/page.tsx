@@ -5,13 +5,18 @@ import Link from "next/link";
 import {
   AlertTriangle,
   ArrowRight,
+  BarChart3,
+  Bot,
   CheckCircle2,
+  ClipboardList,
   Cpu,
+  FileDiff,
   FileText,
   History,
   Layers,
   ShieldCheck,
   Sparkles,
+  Stethoscope,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { MetricCard, StatusBadge, SyntheticBadge } from "@/components/ui-primitives";
@@ -69,16 +74,36 @@ interface OverviewData {
   }[];
 }
 
+interface AnalyticsData {
+  commissioning_breakdown: Record<string, number>;
+  incident_severity: Record<string, number>;
+  incident_status: Record<string, number>;
+  document_health: Record<string, number>;
+  quality_series: {
+    batch_code: string;
+    machine_code: string;
+    defect_category: string;
+    defect_count: number;
+    sample_size: number;
+    defect_rate_pct: number;
+  }[];
+}
+
 export default function OverviewPage() {
   const { activeOrg, notify } = useWorkspace();
   const [data, setData] = useState<OverviewData | null>(null);
+  const [analytics, setAnalytics] = useState<AnalyticsData | null>(null);
   const [seeding, setSeeding] = useState(false);
 
   const loadOverview = useCallback(async () => {
     if (!activeOrg) return;
     try {
-      const res = await apiFetch<OverviewData>("/overview");
-      setData(res);
+      const [ov, an] = await Promise.all([
+        apiFetch<OverviewData>("/overview"),
+        apiFetch<AnalyticsData>("/analytics"),
+      ]);
+      setData(ov);
+      setAnalytics(an);
     } catch (err) {
       notify(err instanceof Error ? err.message : "Failed to load overview", "error");
     }
@@ -92,7 +117,7 @@ export default function OverviewPage() {
     setSeeding(true);
     try {
       await apiFetch("/organizations/current/demo-seed", { method: "POST" });
-      notify("Seeded Synthetic Automated Packing Line (APL-01)", "success");
+      notify("Seeded Synthetic Demonstration Factory (APL-01, CNC-04, WLD-02)", "success");
       await loadOverview();
     } catch (err) {
       notify(err instanceof Error ? err.message : "Seed failed", "error");
@@ -100,6 +125,10 @@ export default function OverviewPage() {
       setSeeding(false);
     }
   }
+
+  const totalIncidents = analytics
+    ? Object.values(analytics.incident_status).reduce((a, b) => a + b, 0)
+    : 0;
 
   return (
     <AppShell
@@ -112,7 +141,7 @@ export default function OverviewPage() {
           className="inline-flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-50"
         >
           <Sparkles className="h-3.5 w-3.5" />
-          {seeding ? "Seeding APL-01..." : "Seed Synthetic Demo (APL-01)"}
+          {seeding ? "Seeding Demo Plant..." : "Seed Synthetic Demo Plant"}
         </button>
       }
     >
@@ -148,16 +177,76 @@ export default function OverviewPage() {
         />
       </div>
 
+      {/* 5-Scenario Interactive Workflow Ribbon */}
+      <section className="mt-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
+        <div className="mb-3 flex items-center justify-between">
+          <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+            MVP & Verification Workflows (Scenarios A–E)
+          </span>
+          <span className="text-[11px] text-[var(--muted)]">
+            Every workflow executes against live backend APIs
+          </span>
+        </div>
+        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+          {[
+            {
+              code: "Scenario A",
+              label: "Machine Passport",
+              href: data?.recent_machines[0] ? `/machines/${data.recent_machines[0].id}` : "/machines",
+              icon: Cpu,
+            },
+            {
+              code: "Scenario B",
+              label: "Keyence Signal Q&A",
+              href: "/intelligence",
+              icon: Bot,
+            },
+            {
+              code: "Scenario C",
+              label: "Fault Troubleshooting",
+              href: "/troubleshooting",
+              icon: Stethoscope,
+            },
+            {
+              code: "Scenario D",
+              label: "Revision Diff & FAT",
+              href: "/reports",
+              icon: FileDiff,
+            },
+            {
+              code: "Scenario E",
+              label: "Handover Report",
+              href: "/reports",
+              icon: ClipboardList,
+            },
+          ].map((sc) => {
+            const Icon = sc.icon;
+            return (
+              <Link
+                key={sc.code}
+                href={sc.href}
+                className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2.5 text-xs transition hover:border-sky-500/40 hover:bg-white/[0.04]"
+              >
+                <div>
+                  <div className="font-mono text-[10px] text-sky-300">{sc.code}</div>
+                  <div className="font-medium text-slate-100">{sc.label}</div>
+                </div>
+                <Icon className="h-4 w-4 text-amber-400" />
+              </Link>
+            );
+          })}
+        </div>
+      </section>
+
       {/* Main Split */}
       <div className="mt-6 grid gap-6 xl:grid-cols-[1.35fr_0.65fr]">
-        {/* Left: Machines & Incidents */}
         <div className="space-y-6">
           <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
             <div className="mb-4 flex items-center justify-between">
               <div>
                 <h2 className="text-sm font-semibold text-slate-100">Machine Passports</h2>
                 <p className="text-xs text-[var(--muted)]">
-                  Click any machine to open its 8-tab engineering workspace.
+                  Click any machine to inspect its 8-tab engineering workspace and SVG signal topology.
                 </p>
               </div>
               <Link
@@ -195,10 +284,89 @@ export default function OverviewPage() {
             ) : (
               <div className="rounded-xl border border-dashed border-[var(--border-strong)] p-6 text-center text-xs text-[var(--muted)]">
                 No machines registered yet. Register a machine or click{" "}
-                <strong className="text-amber-300">Seed Synthetic Demo (APL-01)</strong> above.
+                <strong className="text-amber-300">Seed Synthetic Demo Plant</strong> above.
               </div>
             )}
           </section>
+
+          {/* Real Data-Backed Analytics Panel */}
+          {analytics && (
+            <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+              <div className="mb-4 flex items-center gap-2">
+                <BarChart3 className="h-4 w-4 text-sky-400" />
+                <h2 className="text-sm font-semibold text-slate-100">
+                  Real Workspace Analytics (Derived from DB Records)
+                </h2>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                {/* Incident Resolution Breakdown */}
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4">
+                  <div className="text-xs font-medium text-slate-200">
+                    Incident Resolution & Memory Ratio ({totalIncidents} total)
+                  </div>
+                  <div className="mt-3 space-y-2 text-xs">
+                    {(["resolved", "investigating", "open"] as const).map((st) => {
+                      const count = analytics.incident_status[st] || 0;
+                      const pct = totalIncidents > 0 ? Math.round((count / totalIncidents) * 100) : 0;
+                      const barColor =
+                        st === "resolved"
+                          ? "bg-emerald-500"
+                          : st === "investigating"
+                          ? "bg-amber-500"
+                          : "bg-red-500";
+                      return (
+                        <div key={st}>
+                          <div className="flex justify-between text-[11px]">
+                            <span className="capitalize text-slate-300">{st}</span>
+                            <span className="font-mono text-slate-200">
+                              {count} ({pct}%)
+                            </span>
+                          </div>
+                          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[var(--bg)]">
+                            <div className={`h-full ${barColor}`} style={{ width: `${pct}%` }} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Quality Defect Rate Chart */}
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4">
+                  <div className="text-xs font-medium text-slate-200">
+                    Recorded Batch Defect Rates
+                  </div>
+                  {analytics.quality_series.length > 0 ? (
+                    <div className="mt-3 space-y-2 text-xs">
+                      {analytics.quality_series.map((q) => (
+                        <div key={q.batch_code}>
+                          <div className="flex justify-between text-[11px]">
+                            <span className="font-mono text-sky-300">
+                              {q.machine_code} • {q.batch_code}
+                            </span>
+                            <span className="font-mono text-amber-300">
+                              {q.defect_rate_pct}% ({q.defect_count}/{q.sample_size})
+                            </span>
+                          </div>
+                          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[var(--bg)]">
+                            <div
+                              className="h-full bg-sky-400"
+                              style={{ width: `${Math.min(q.defect_rate_pct * 20, 100)}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="mt-3 text-xs text-[var(--muted)]">
+                      No quality batches recorded yet.
+                    </div>
+                  )}
+                </div>
+              </div>
+            </section>
+          )}
 
           <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
             <div className="mb-4 flex items-center justify-between">
@@ -307,9 +475,14 @@ export default function OverviewPage() {
           </section>
 
           <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
-            <div className="mb-3 flex items-center gap-2">
-              <History className="h-4 w-4 text-slate-400" />
-              <h2 className="text-sm font-semibold text-slate-100">Recent Audit Log</h2>
+            <div className="mb-3 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <History className="h-4 w-4 text-slate-400" />
+                <h2 className="text-sm font-semibold text-slate-100">Recent Audit Log</h2>
+              </div>
+              <Link href="/settings" className="text-xs text-sky-400 hover:text-sky-300">
+                Full log
+              </Link>
             </div>
             <div className="space-y-2">
               {data?.recent_activity.map((ev) => (

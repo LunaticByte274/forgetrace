@@ -107,6 +107,16 @@ class IOMappingResponse(BaseModel):
     source_location: str | None = None
 
 
+class AlarmCreate(BaseModel):
+    alarm_code: str = Field(min_length=1, max_length=80)
+    severity: str = Field(default="warning", pattern="^(critical|high|warning|medium|low)$")
+    title: str = Field(min_length=2, max_length=200)
+    description: str = Field(min_length=2)
+    probable_causes: str | None = None
+    recommended_checks: str | None = None
+    source_location: str | None = "Manual entry"
+
+
 class AlarmResponse(BaseModel):
     id: str
     alarm_code: str

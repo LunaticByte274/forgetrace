@@ -84,3 +84,67 @@ def compare_revisions(
     db.commit()
     db.refresh(record)
     return _to_response(record)
+
+
+@router.post("/{change_id}/checklist/{test_id}/toggle", response_model=EngineeringChangeResponse)
+def toggle_fat_sat_item(
+    change_id: uuid.UUID,
+    test_id: str,
+    ctx: Annotated[OrgContext, Depends(get_org_context)],
+    db: Annotated[Session, Depends(get_db)],
+) -> EngineeringChangeResponse:
+    ctx.require_permission("write")
+    rec = db.scalar(
+        select(EngineeringChange).where(
+            EngineeringChange.id == change_id,
+            EngineeringChange.organization_id == ctx.organization_id,
+        )
+    )
+    if rec is None:
+        raise HTTPException(status_code=404, detail="Engineering change not found")
+
+    updated_list = []
+    found = False
+    for item in rec.fat_sat_checklist_json or []:
+        new_item = dict(item)
+        if new_item.get("test_id") == test_id:
+            found = True
+            new_item["status"] = "passed" if new_item.get("status") != "passed" else "pending"
+        updated_list.append(new_item)
+    if not found:
+        raise HTTPException(status_code=404, detail="Checklist item not found")
+
+    rec.fat_sat_checklist_json = updated_list
+    db.commit()
+    db.refresh(rec)
+    return _to_response(rec)
+
+
+@router.post("/{change_id}/approve", response_model=EngineeringChangeResponse)
+def approve_engineering_change(
+    change_id: uuid.UUID,
+    ctx: Annotated[OrgContext, Depends(get_org_context)],
+    db: Annotated[Session, Depends(get_db)],
+) -> EngineeringChangeResponse:
+    ctx.require_permission("confirm_incident")
+    rec = db.scalar(
+        select(EngineeringChange).where(
+            EngineeringChange.id == change_id,
+            EngineeringChange.organization_id == ctx.organization_id,
+        )
+    )
+    if rec is None:
+        raise HTTPException(status_code=404, detail="Engineering change not found")
+    rec.approved_by = ctx.user.full_name
+    record_audit_event(
+        db,
+        action="engineering_change.approve",
+        resource_type="engineering_change",
+        resource_id=str(rec.id),
+        organization_id=ctx.organization_id,
+        actor_user_id=ctx.user.id,
+        metadata={"change_code": rec.change_code},
+    )
+    db.commit()
+    db.refresh(rec)
+    return _to_response(rec)

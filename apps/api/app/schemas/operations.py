@@ -63,6 +63,17 @@ class IncidentCreate(BaseModel):
     related_signals: str | None = None
 
 
+class IncidentUpdate(BaseModel):
+    assigned_engineer: str | None = None
+    severity: str | None = Field(default=None, pattern="^(critical|high|medium|low)$")
+    status: str | None = Field(default=None, pattern="^(open|investigating|resolved)$")
+
+
+class IncidentNoteCreate(BaseModel):
+    note: str = Field(min_length=3)
+    is_verified_observation: bool = True
+
+
 class IncidentConfirmRequest(BaseModel):
     engineer_finding: str = Field(min_length=3)
     confirmed_cause: str = Field(min_length=3)

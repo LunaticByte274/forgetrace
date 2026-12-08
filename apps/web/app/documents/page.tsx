@@ -1,11 +1,11 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Eye, FileText, Trash2, Upload } from "lucide-react";
+import { Download, Eye, FileText, Trash2, Upload } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { Modal, StatusBadge, SyntheticBadge } from "@/components/ui-primitives";
 import { useWorkspace } from "@/components/workspace-provider";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, getStoredAuth } from "@/lib/api";
 import type { DocumentItem, Machine } from "@/lib/types";
 
 interface DocumentDetailPayload {
@@ -117,6 +117,28 @@ export default function DocumentsPage() {
     } catch (err) {
       setDocs(prev);
       notify(err instanceof Error ? err.message : "Delete failed", "error");
+    }
+  }
+
+  async function handleDownload(docId: string, filename: string) {
+    const { token, orgId } = getStoredAuth();
+    try {
+      const res = await fetch(`/api-proxy/documents/${docId}/download`, {
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(orgId ? { "X-Organization-Id": orgId } : {}),
+        },
+      });
+      if (!res.ok) throw new Error("Download failed");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Download failed", "error");
     }
   }
 
@@ -240,6 +262,15 @@ export default function DocumentsPage() {
                     title="Inspect chunks & provenance"
                   >
                     <Eye className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    onClick={() =>
+                      handleDownload(doc.id, doc.latest_version?.file_name || doc.title)
+                    }
+                    className="rounded-lg border border-[var(--border)] p-2 text-slate-300 hover:bg-white/5"
+                    title="Download original file"
+                  >
+                    <Download className="h-3.5 w-3.5" />
                   </button>
                   <button
                     onClick={() => handleDelete(doc.id)}

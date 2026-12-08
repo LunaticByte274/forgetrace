@@ -13,6 +13,7 @@ from app.routers import (
     organizations,
     overview,
     reports,
+    search,
 )
 
 settings = get_settings()
@@ -43,3 +44,4 @@ app.include_router(intelligence.router)
 app.include_router(incidents.router)
 app.include_router(changes.router)
 app.include_router(reports.router)
+app.include_router(search.router)

@@ -2,24 +2,29 @@
 
 import React, { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Bot,
   Cpu,
+  Download,
+  Edit3,
   FileText,
   GitBranch,
   History,
   Layers,
   Plus,
   Send,
+  Trash2,
   Upload,
   Wrench,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { GroundedAnswerCard } from "@/components/grounded-answer-card";
+import { TopologyGraph } from "@/components/topology-graph";
 import { Modal, StatusBadge, SyntheticBadge } from "@/components/ui-primitives";
 import { useWorkspace } from "@/components/workspace-provider";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, getStoredAuth } from "@/lib/api";
 import type {
   AlarmItem,
   AskResponse,
@@ -119,10 +124,35 @@ export default function MachinePassportPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = use(params);
+  const router = useRouter();
   const { activeOrg, notify } = useWorkspace();
   const [tab, setTab] = useState<TabId>("overview");
   const [passport, setPassport] = useState<PassportPayload | null>(null);
+
+  // Modals
+  const [editModal, setEditModal] = useState(false);
+  const [deleteModal, setDeleteModal] = useState(false);
+  const [deleteConfirmCode, setDeleteConfirmCode] = useState("");
   const [compModal, setCompModal] = useState(false);
+  const [relModal, setRelModal] = useState(false);
+  const [sigModal, setSigModal] = useState(false);
+  const [alarmModal, setAlarmModal] = useState(false);
+  const [maintModal, setMaintModal] = useState(false);
+  const [qualModal, setQualModal] = useState(false);
+
+  const [editForm, setEditForm] = useState({
+    name: "",
+    commissioning_status: "commissioned",
+    plc_manufacturer: "",
+    plc_model: "",
+    hmi_model: "",
+    vision_system: "",
+    robot_model: "",
+    network_protocols: "",
+    site: "",
+    description: "",
+  });
+
   const [compForm, setCompForm] = useState({
     component_code: "",
     name: "",
@@ -134,12 +164,53 @@ export default function MachinePassportPage({
     notes: "",
   });
 
+  const [relForm, setRelForm] = useState({
+    source_component_id: "",
+    target_component_id: "",
+    relationship_type: "reports_signal",
+    protocol_or_signal: "",
+    evidence_source: "",
+  });
+
+  const [sigForm, setSigForm] = useState({
+    tag_name: "",
+    address: "",
+    data_type: "BOOL",
+    direction: "input",
+    description: "",
+    revision_tag: "rev-1.1",
+  });
+
+  const [alarmForm, setAlarmForm] = useState({
+    alarm_code: "",
+    severity: "high",
+    title: "",
+    description: "",
+    probable_causes: "",
+    recommended_checks: "",
+  });
+
+  const [maintForm, setMaintForm] = useState({
+    record_type: "preventive",
+    title: "",
+    performed_by: "",
+    parts_replaced: "",
+    notes: "",
+  });
+
+  const [qualForm, setQualForm] = useState({
+    batch_code: "",
+    defect_category: "",
+    inspection_station: "",
+    defect_count: 0,
+    sample_size: 500,
+    notes: "",
+  });
+
   // Intelligence Q&A state
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);
   const [answers, setAnswers] = useState<AskResponse[]>([]);
-
-  // Quick Upload state
   const [uploading, setUploading] = useState(false);
 
   const loadPassport = useCallback(async () => {
@@ -147,6 +218,25 @@ export default function MachinePassportPage({
     try {
       const data = await apiFetch<PassportPayload>(`/machines/${id}`);
       setPassport(data);
+      setEditForm({
+        name: data.machine.name,
+        commissioning_status: data.machine.commissioning_status,
+        plc_manufacturer: data.machine.plc_manufacturer || "",
+        plc_model: data.machine.plc_model || "",
+        hmi_model: data.machine.hmi_model || "",
+        vision_system: data.machine.vision_system || "",
+        robot_model: data.machine.robot_model || "",
+        network_protocols: data.machine.network_protocols || "",
+        site: data.machine.site || "",
+        description: data.machine.description || "",
+      });
+      if (data.components.length >= 2) {
+        setRelForm((prev) => ({
+          ...prev,
+          source_component_id: prev.source_component_id || data.components[0].id,
+          target_component_id: prev.target_component_id || data.components[1].id,
+        }));
+      }
     } catch (err) {
       notify(err instanceof Error ? err.message : "Failed to load machine passport", "error");
     }
@@ -155,6 +245,36 @@ export default function MachinePassportPage({
   useEffect(() => {
     loadPassport();
   }, [loadPassport]);
+
+  async function handleUpdateMachine(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await apiFetch(`/machines/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(editForm),
+      });
+      setEditModal(false);
+      notify("Machine Passport updated", "success");
+      await loadPassport();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Update failed", "error");
+    }
+  }
+
+  async function handleDeleteMachine(e: React.FormEvent) {
+    e.preventDefault();
+    if (!passport || deleteConfirmCode !== passport.machine.machine_code) {
+      notify("Machine code confirmation does not match", "error");
+      return;
+    }
+    try {
+      await apiFetch(`/machines/${id}`, { method: "DELETE" });
+      notify(`Deleted machine ${passport.machine.machine_code}`, "info");
+      router.push("/machines");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Delete failed", "error");
+    }
+  }
 
   async function handleAddComponent(e: React.FormEvent) {
     e.preventDefault();
@@ -198,6 +318,112 @@ export default function MachinePassportPage({
     }
   }
 
+  async function handleAddRelationship(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await apiFetch(`/machines/${id}/relationships`, {
+        method: "POST",
+        body: JSON.stringify(relForm),
+      });
+      setRelModal(false);
+      notify("Verified component relationship recorded", "success");
+      await loadPassport();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Failed to add relationship", "error");
+    }
+  }
+
+  async function handleAddSignal(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await apiFetch(`/machines/${id}/signals`, {
+        method: "POST",
+        body: JSON.stringify(sigForm),
+      });
+      setSigModal(false);
+      setSigForm({
+        tag_name: "",
+        address: "",
+        data_type: "BOOL",
+        direction: "input",
+        description: "",
+        revision_tag: "rev-1.1",
+      });
+      notify("PLC signal added to I/O Registry", "success");
+      await loadPassport();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Failed to add signal", "error");
+    }
+  }
+
+  async function handleAddAlarm(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await apiFetch(`/machines/${id}/alarms`, {
+        method: "POST",
+        body: JSON.stringify(alarmForm),
+      });
+      setAlarmModal(false);
+      setAlarmForm({
+        alarm_code: "",
+        severity: "high",
+        title: "",
+        description: "",
+        probable_causes: "",
+        recommended_checks: "",
+      });
+      notify("Alarm definition added", "success");
+      await loadPassport();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Failed to add alarm", "error");
+    }
+  }
+
+  async function handleAddMaintenance(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await apiFetch(`/machines/${id}/maintenance`, {
+        method: "POST",
+        body: JSON.stringify(maintForm),
+      });
+      setMaintModal(false);
+      setMaintForm({
+        record_type: "preventive",
+        title: "",
+        performed_by: "",
+        parts_replaced: "",
+        notes: "",
+      });
+      notify("Maintenance activity recorded", "success");
+      await loadPassport();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Failed to record maintenance", "error");
+    }
+  }
+
+  async function handleAddQuality(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await apiFetch(`/machines/${id}/quality`, {
+        method: "POST",
+        body: JSON.stringify(qualForm),
+      });
+      setQualModal(false);
+      setQualForm({
+        batch_code: "",
+        defect_category: "",
+        inspection_station: "",
+        defect_count: 0,
+        sample_size: 500,
+        notes: "",
+      });
+      notify("Quality inspection record saved", "success");
+      await loadPassport();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Failed to save quality record", "error");
+    }
+  }
+
   async function handleAsk(promptOverride?: string) {
     const q = (promptOverride ?? question).trim();
     if (!q) return;
@@ -238,6 +464,28 @@ export default function MachinePassportPage({
     }
   }
 
+  async function handleDownloadDoc(docId: string, docTitle: string) {
+    const { token, orgId } = getStoredAuth();
+    try {
+      const res = await fetch(`/api-proxy/documents/${docId}/download`, {
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(orgId ? { "X-Organization-Id": orgId } : {}),
+        },
+      });
+      if (!res.ok) throw new Error("Download failed");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = docTitle;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Download failed", "error");
+    }
+  }
+
   if (!passport) {
     return (
       <AppShell title="Machine Passport" subtitle="Loading machine telemetry & knowledge...">
@@ -255,9 +503,21 @@ export default function MachinePassportPage({
       title={`${m.machine_code} — ${m.name}`}
       subtitle={`Permanent Machine Passport • ${m.site || "Unassigned Site"}`}
       actions={
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {m.is_synthetic_demo && <SyntheticBadge />}
           <StatusBadge status={m.commissioning_status} />
+          <button
+            onClick={() => setEditModal(true)}
+            className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-xs text-slate-200 hover:bg-white/5"
+          >
+            <Edit3 className="h-3.5 w-3.5" /> Edit
+          </button>
+          <button
+            onClick={() => setDeleteModal(true)}
+            className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 px-2.5 py-1 text-xs text-red-300 hover:bg-red-500/10"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
         </div>
       }
     >
@@ -272,7 +532,7 @@ export default function MachinePassportPage({
               onClick={() => setTab(t.id)}
               className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition ${
                 active
-                  ? "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                  ? "border border-amber-500/30 bg-amber-500/15 text-amber-300"
                   : "text-slate-300 hover:bg-white/5"
               }`}
             >
@@ -299,7 +559,10 @@ export default function MachinePassportPage({
                 ["Installation Date", m.installation_date || "—"],
                 ["Site", m.site || "—"],
               ].map(([k, v]) => (
-                <div key={k} className="rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-3">
+                <div
+                  key={k}
+                  className="rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-3"
+                >
                   <dt className="text-[10px] uppercase tracking-wider text-[var(--muted)]">{k}</dt>
                   <dd className="mt-1 font-medium text-slate-200">{v}</dd>
                 </div>
@@ -339,45 +602,43 @@ export default function MachinePassportPage({
       {tab === "architecture" && (
         <div className="space-y-6">
           <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
-            <h2 className="text-sm font-semibold text-slate-100">
-              Verified Component Signal & Dependency Graph ({passport.relationships.length})
-            </h2>
-            <p className="mt-1 text-xs text-[var(--muted)]">
-              Every relationship retains its engineering source document—no unverified links invented.
-            </p>
-            <div className="mt-4 space-y-2.5">
-              {passport.relationships.map((rel) => (
-                <div
-                  key={rel.id}
-                  className="flex flex-col justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4 sm:flex-row sm:items-center"
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-100">
+                  Interactive Control & Signal Topology ({passport.relationships.length} verified links)
+                </h2>
+                <p className="text-xs text-[var(--muted)]">
+                  Every connection preserves its engineering source document—no unverified links invented.
+                </p>
+              </div>
+              {passport.components.length >= 2 && (
+                <button
+                  onClick={() => setRelModal(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/35 bg-sky-500/10 px-3 py-1.5 text-xs font-medium text-sky-200 hover:bg-sky-500/20"
                 >
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="rounded bg-sky-500/15 px-2 py-1 font-medium text-sky-200">
-                      {rel.source_component_name}
-                    </span>
-                    <span className="font-mono text-amber-300">--[{rel.relationship_type}]--&gt;</span>
-                    <span className="rounded bg-emerald-500/15 px-2 py-1 font-medium text-emerald-200">
-                      {rel.target_component_name}
-                    </span>
-                  </div>
-                  <div className="text-right">
-                    <div className="font-mono text-[11px] text-slate-200">
-                      {rel.protocol_or_signal || "—"}
-                    </div>
-                    <div className="text-[10px] text-[var(--muted)]">
-                      Source: {rel.evidence_source}
-                    </div>
-                  </div>
-                </div>
-              ))}
+                  <Plus className="h-3.5 w-3.5" /> Add Verified Link
+                </button>
+              )}
             </div>
+            <TopologyGraph
+              components={passport.components}
+              relationships={passport.relationships}
+            />
           </section>
 
           <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
-            <h2 className="text-sm font-semibold text-slate-100">
-              Indexed PLC I/O Mappings ({passport.io_mappings.length})
-            </h2>
-            <div className="mt-4 overflow-x-auto">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-slate-100">
+                Indexed PLC I/O Mappings ({passport.io_mappings.length})
+              </h2>
+              <button
+                onClick={() => setSigModal(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-400"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add PLC Signal
+              </button>
+            </div>
+            <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-[var(--border)] text-[10px] uppercase tracking-wider text-[var(--muted)]">
@@ -399,7 +660,7 @@ export default function MachinePassportPage({
                         {io.plc_address}
                       </td>
                       <td className="py-2.5 pr-3 font-mono text-slate-200">{io.signal_name}</td>
-                      <td className="py-2.5 pr-3 uppercase text-[10px] text-[var(--muted)]">
+                      <td className="py-2.5 pr-3 text-[10px] uppercase text-[var(--muted)]">
                         {io.direction}
                       </td>
                       <td className="py-2.5 pr-3 text-slate-300">{io.device_name}</td>
@@ -412,10 +673,18 @@ export default function MachinePassportPage({
           </section>
 
           <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
-            <h2 className="text-sm font-semibold text-slate-100">
-              Alarm Definitions ({passport.alarms.length})
-            </h2>
-            <div className="mt-4 grid gap-3 md:grid-cols-2">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-slate-100">
+                Alarm Definitions ({passport.alarms.length})
+              </h2>
+              <button
+                onClick={() => setAlarmModal(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-500/20"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add Alarm
+              </button>
+            </div>
+            <div className="grid gap-3 md:grid-cols-2">
               {passport.alarms.map((a) => (
                 <div
                   key={a.id}
@@ -444,16 +713,26 @@ export default function MachinePassportPage({
       {/* TAB 3: COMPONENTS */}
       {tab === "components" && (
         <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
-          <div className="mb-4 flex items-center justify-between">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-slate-100">
               Registered Subsystems & Hardware ({passport.components.length})
             </h2>
-            <button
-              onClick={() => setCompModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-400"
-            >
-              <Plus className="h-3.5 w-3.5" /> Add Component
-            </button>
+            <div className="flex gap-2">
+              {passport.components.length >= 2 && (
+                <button
+                  onClick={() => setRelModal(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/35 bg-sky-500/10 px-3 py-1.5 text-xs font-medium text-sky-200 hover:bg-sky-500/20"
+                >
+                  <GitBranch className="h-3.5 w-3.5" /> Link Components
+                </button>
+              )}
+              <button
+                onClick={() => setCompModal(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-400"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add Component
+              </button>
+            </div>
           </div>
           <div className="grid gap-3 md:grid-cols-2">
             {passport.components.map((c) => (
@@ -517,7 +796,16 @@ export default function MachinePassportPage({
                     Type: {d.doc_type} • Version: v{d.current_version}
                   </div>
                 </div>
-                <StatusBadge status={d.ingestion_status} />
+                <div className="flex items-center gap-2">
+                  <StatusBadge status={d.ingestion_status} />
+                  <button
+                    onClick={() => handleDownloadDoc(d.id, d.title)}
+                    className="rounded-lg border border-[var(--border)] p-2 text-slate-300 hover:bg-white/5"
+                    title="Download original document"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -640,10 +928,18 @@ export default function MachinePassportPage({
       {tab === "maintenance" && (
         <div className="grid gap-6 lg:grid-cols-2">
           <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
-            <h2 className="text-sm font-semibold text-slate-100">
-              Maintenance Records ({passport.maintenance_records.length})
-            </h2>
-            <div className="mt-4 space-y-3">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-slate-100">
+                Maintenance Records ({passport.maintenance_records.length})
+              </h2>
+              <button
+                onClick={() => setMaintModal(true)}
+                className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950"
+              >
+                <Plus className="h-3.5 w-3.5" /> Log Maintenance
+              </button>
+            </div>
+            <div className="space-y-3">
               {passport.maintenance_records.map((rec) => (
                 <div
                   key={rec.id}
@@ -666,27 +962,38 @@ export default function MachinePassportPage({
           </section>
 
           <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
-            <h2 className="text-sm font-semibold text-slate-100">
-              Quality Inspection History ({passport.quality_records.length})
-            </h2>
-            <div className="mt-4 space-y-3">
-              {passport.quality_records.map((q) => (
-                <div
-                  key={q.id}
-                  className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4 text-xs"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-amber-300">{q.batch_code}</span>
-                    <span className="font-mono text-slate-200">
-                      {q.defect_count} / {q.sample_size} defects
-                    </span>
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-slate-100">
+                Quality Inspection History ({passport.quality_records.length})
+              </h2>
+              <button
+                onClick={() => setQualModal(true)}
+                className="inline-flex items-center gap-1 rounded-lg border border-sky-500/35 bg-sky-500/10 px-3 py-1.5 text-xs font-medium text-sky-200"
+              >
+                <Plus className="h-3.5 w-3.5" /> Log Batch
+              </button>
+            </div>
+            <div className="space-y-3">
+              {passport.quality_records.map((q) => {
+                const rate = ((q.defect_count / Math.max(q.sample_size, 1)) * 100).toFixed(2);
+                return (
+                  <div
+                    key={q.id}
+                    className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4 text-xs"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-amber-300">{q.batch_code}</span>
+                      <span className="font-mono text-slate-200">
+                        {q.defect_count} / {q.sample_size} ({rate}%)
+                      </span>
+                    </div>
+                    <div className="mt-1 font-medium text-slate-100">
+                      {q.defect_category} @ {q.inspection_station}
+                    </div>
+                    {q.notes && <p className="mt-1 text-[var(--muted)]">{q.notes}</p>}
                   </div>
-                  <div className="mt-1 font-medium text-slate-100">
-                    {q.defect_category} @ {q.inspection_station}
-                  </div>
-                  {q.notes && <p className="mt-1 text-[var(--muted)]">{q.notes}</p>}
-                </div>
-              ))}
+                );
+              })}
             </div>
           </section>
         </div>
@@ -737,6 +1044,102 @@ export default function MachinePassportPage({
         </div>
       )}
 
+      {/* Edit Machine Modal */}
+      <Modal open={editModal} onClose={() => setEditModal(false)} title="Edit Machine Passport">
+        <form onSubmit={handleUpdateMachine} className="space-y-3 text-xs">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className="text-slate-300">Name</span>
+              <input
+                required
+                value={editForm.name}
+                onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="block">
+              <span className="text-slate-300">Commissioning Status</span>
+              <select
+                value={editForm.commissioning_status}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, commissioning_status: e.target.value })
+                }
+                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+              >
+                <option value="commissioned">commissioned</option>
+                <option value="in_commissioning">in_commissioning</option>
+                <option value="maintenance">maintenance</option>
+                <option value="decommissioned">decommissioned</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-slate-300">PLC Model</span>
+              <input
+                value={editForm.plc_model}
+                onChange={(e) => setEditForm({ ...editForm, plc_model: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="block">
+              <span className="text-slate-300">Vision System</span>
+              <input
+                value={editForm.vision_system}
+                onChange={(e) => setEditForm({ ...editForm, vision_system: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+              />
+            </label>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setEditModal(false)}
+              className="rounded-lg border border-[var(--border)] px-4 py-2 text-slate-300"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-amber-500 px-4 py-2 font-semibold text-slate-950"
+            >
+              Save Changes
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Safe Delete Confirmation Modal */}
+      <Modal open={deleteModal} onClose={() => setDeleteModal(false)} title="Delete Machine Passport">
+        <form onSubmit={handleDeleteMachine} className="space-y-4 text-xs">
+          <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-red-200">
+            This permanently deletes <strong>{m.machine_code}</strong> and all linked components,
+            documents, signals, and incident memory. Type{" "}
+            <code className="font-mono font-bold">{m.machine_code}</code> to confirm.
+          </div>
+          <input
+            required
+            value={deleteConfirmCode}
+            onChange={(e) => setDeleteConfirmCode(e.target.value)}
+            placeholder={m.machine_code}
+            className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-mono text-sm"
+          />
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setDeleteModal(false)}
+              className="rounded-lg border border-[var(--border)] px-4 py-2 text-slate-300"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-red-500 px-4 py-2 font-semibold text-white"
+            >
+              Permanently Delete
+            </button>
+          </div>
+        </form>
+      </Modal>
+
       {/* Add Component Modal */}
       <Modal open={compModal} onClose={() => setCompModal(false)} title="Add Machine Component">
         <form onSubmit={handleAddComponent} className="space-y-3">
@@ -778,7 +1181,7 @@ export default function MachinePassportPage({
               </select>
             </label>
             <label className="block">
-              <span className="text-xs text-slate-300">Manufacturer / Model</span>
+              <span className="text-xs text-slate-300">Model</span>
               <input
                 value={compForm.model}
                 onChange={(e) => setCompForm({ ...compForm, model: e.target.value })}
@@ -800,6 +1203,380 @@ export default function MachinePassportPage({
               className="rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-slate-950"
             >
               Add Component
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Add Relationship Modal */}
+      <Modal open={relModal} onClose={() => setRelModal(false)} title="Link Verified Components">
+        <form onSubmit={handleAddRelationship} className="space-y-3 text-xs">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className="text-slate-300">Source Component</span>
+              <select
+                value={relForm.source_component_id}
+                onChange={(e) => setRelForm({ ...relForm, source_component_id: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+              >
+                {passport.components.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.component_code} — {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-slate-300">Target Component</span>
+              <select
+                value={relForm.target_component_id}
+                onChange={(e) => setRelForm({ ...relForm, target_component_id: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+              >
+                {passport.components.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.component_code} — {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <label className="block">
+            <span className="text-slate-300">Relationship Type *</span>
+            <input
+              required
+              value={relForm.relationship_type}
+              onChange={(e) => setRelForm({ ...relForm, relationship_type: e.target.value })}
+              placeholder="triggers_input / reports_result / actuates"
+              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+            />
+          </label>
+          <label className="block">
+            <span className="text-slate-300">Protocol or Signal</span>
+            <input
+              value={relForm.protocol_or_signal}
+              onChange={(e) => setRelForm({ ...relForm, protocol_or_signal: e.target.value })}
+              placeholder="X015 (24VDC PNP)"
+              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm font-mono"
+            />
+          </label>
+          <label className="block">
+            <span className="text-slate-300">Evidence Source *</span>
+            <input
+              required
+              value={relForm.evidence_source}
+              onChange={(e) => setRelForm({ ...relForm, evidence_source: e.target.value })}
+              placeholder="Electrical Schematic Sheet 4 / I/O List Rev 1.1"
+              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+            />
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setRelModal(false)}
+              className="rounded-lg border border-[var(--border)] px-4 py-2 text-slate-300"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-sky-500 px-4 py-2 font-semibold text-slate-950"
+            >
+              Save Verified Link
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Add PLC Signal Modal */}
+      <Modal open={sigModal} onClose={() => setSigModal(false)} title="Add PLC Signal / I/O Mapping">
+        <form onSubmit={handleAddSignal} className="space-y-3 text-xs">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className="text-slate-300">PLC Address *</span>
+              <input
+                required
+                value={sigForm.address}
+                onChange={(e) => setSigForm({ ...sigForm, address: e.target.value })}
+                placeholder="X030"
+                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-mono text-sm"
+              />
+            </label>
+            <label className="block">
+              <span className="text-slate-300">Signal Tag Name *</span>
+              <input
+                required
+                value={sigForm.tag_name}
+                onChange={(e) => setSigForm({ ...sigForm, tag_name: e.target.value })}
+                placeholder="Safety_Gate_Closed"
+                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-mono text-sm"
+              />
+            </label>
+            <label className="block">
+              <span className="text-slate-300">Direction</span>
+              <select
+                value={sigForm.direction}
+                onChange={(e) => setSigForm({ ...sigForm, direction: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+              >
+                <option value="input">input</option>
+                <option value="output">output</option>
+                <option value="register">register</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-slate-300">Revision Tag</span>
+              <input
+                value={sigForm.revision_tag}
+                onChange={(e) => setSigForm({ ...sigForm, revision_tag: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-mono text-sm"
+              />
+            </label>
+          </div>
+          <label className="block">
+            <span className="text-slate-300">Description *</span>
+            <input
+              required
+              value={sigForm.description}
+              onChange={(e) => setSigForm({ ...sigForm, description: e.target.value })}
+              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+            />
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setSigModal(false)}
+              className="rounded-lg border border-[var(--border)] px-4 py-2 text-slate-300"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-amber-500 px-4 py-2 font-semibold text-slate-950"
+            >
+              Save Signal
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Add Alarm Modal */}
+      <Modal open={alarmModal} onClose={() => setAlarmModal(false)} title="Add Alarm Definition">
+        <form onSubmit={handleAddAlarm} className="space-y-3 text-xs">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className="text-slate-300">Alarm Code *</span>
+              <input
+                required
+                value={alarmForm.alarm_code}
+                onChange={(e) => setAlarmForm({ ...alarmForm, alarm_code: e.target.value })}
+                placeholder="ALM-410"
+                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-mono text-sm"
+              />
+            </label>
+            <label className="block">
+              <span className="text-slate-300">Severity</span>
+              <select
+                value={alarmForm.severity}
+                onChange={(e) => setAlarmForm({ ...alarmForm, severity: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+              >
+                <option value="critical">critical</option>
+                <option value="high">high</option>
+                <option value="warning">warning</option>
+                <option value="low">low</option>
+              </select>
+            </label>
+          </div>
+          <label className="block">
+            <span className="text-slate-300">Title *</span>
+            <input
+              required
+              value={alarmForm.title}
+              onChange={(e) => setAlarmForm({ ...alarmForm, title: e.target.value })}
+              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+            />
+          </label>
+          <label className="block">
+            <span className="text-slate-300">Description *</span>
+            <textarea
+              required
+              rows={2}
+              value={alarmForm.description}
+              onChange={(e) => setAlarmForm({ ...alarmForm, description: e.target.value })}
+              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+            />
+          </label>
+          <label className="block">
+            <span className="text-slate-300">Recommended Checks</span>
+            <input
+              value={alarmForm.recommended_checks}
+              onChange={(e) => setAlarmForm({ ...alarmForm, recommended_checks: e.target.value })}
+              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+            />
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setAlarmModal(false)}
+              className="rounded-lg border border-[var(--border)] px-4 py-2 text-slate-300"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-amber-500 px-4 py-2 font-semibold text-slate-950"
+            >
+              Save Alarm
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Add Maintenance Modal */}
+      <Modal open={maintModal} onClose={() => setMaintModal(false)} title="Log Maintenance Activity">
+        <form onSubmit={handleAddMaintenance} className="space-y-3 text-xs">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className="text-slate-300">Type</span>
+              <select
+                value={maintForm.record_type}
+                onChange={(e) => setMaintForm({ ...maintForm, record_type: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+              >
+                <option value="preventive">preventive</option>
+                <option value="corrective">corrective</option>
+                <option value="calibration">calibration</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-slate-300">Performed By *</span>
+              <input
+                required
+                value={maintForm.performed_by}
+                onChange={(e) => setMaintForm({ ...maintForm, performed_by: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+              />
+            </label>
+          </div>
+          <label className="block">
+            <span className="text-slate-300">Title *</span>
+            <input
+              required
+              value={maintForm.title}
+              onChange={(e) => setMaintForm({ ...maintForm, title: e.target.value })}
+              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+            />
+          </label>
+          <label className="block">
+            <span className="text-slate-300">Parts Replaced</span>
+            <input
+              value={maintForm.parts_replaced}
+              onChange={(e) => setMaintForm({ ...maintForm, parts_replaced: e.target.value })}
+              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+            />
+          </label>
+          <label className="block">
+            <span className="text-slate-300">Notes</span>
+            <textarea
+              rows={2}
+              value={maintForm.notes}
+              onChange={(e) => setMaintForm({ ...maintForm, notes: e.target.value })}
+              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+            />
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setMaintModal(false)}
+              className="rounded-lg border border-[var(--border)] px-4 py-2 text-slate-300"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-amber-500 px-4 py-2 font-semibold text-slate-950"
+            >
+              Save Maintenance
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Add Quality Record Modal */}
+      <Modal open={qualModal} onClose={() => setQualModal(false)} title="Log Quality Inspection Batch">
+        <form onSubmit={handleAddQuality} className="space-y-3 text-xs">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className="text-slate-300">Batch Code *</span>
+              <input
+                required
+                value={qualForm.batch_code}
+                onChange={(e) => setQualForm({ ...qualForm, batch_code: e.target.value })}
+                placeholder="BATCH-2026-1208"
+                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-mono text-sm"
+              />
+            </label>
+            <label className="block">
+              <span className="text-slate-300">Inspection Station *</span>
+              <input
+                required
+                value={qualForm.inspection_station}
+                onChange={(e) => setQualForm({ ...qualForm, inspection_station: e.target.value })}
+                placeholder="Keyence IV3"
+                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="block">
+              <span className="text-slate-300">Defect Category *</span>
+              <input
+                required
+                value={qualForm.defect_category}
+                onChange={(e) => setQualForm({ ...qualForm, defect_category: e.target.value })}
+                placeholder="Skewed Label"
+                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+              />
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block">
+                <span className="text-slate-300">Defects</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={qualForm.defect_count}
+                  onChange={(e) =>
+                    setQualForm({ ...qualForm, defect_count: Number(e.target.value) })
+                  }
+                  className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+                />
+              </label>
+              <label className="block">
+                <span className="text-slate-300">Sample Size</span>
+                <input
+                  type="number"
+                  min={1}
+                  value={qualForm.sample_size}
+                  onChange={(e) =>
+                    setQualForm({ ...qualForm, sample_size: Number(e.target.value) })
+                  }
+                  className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+                />
+              </label>
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setQualModal(false)}
+              className="rounded-lg border border-[var(--border)] px-4 py-2 text-slate-300"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-sky-500 px-4 py-2 font-semibold text-slate-950"
+            >
+              Save Batch
             </button>
           </div>
         </form>

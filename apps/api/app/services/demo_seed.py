@@ -483,5 +483,181 @@ All ForgeTrace diagnostics are strictly read-only. Never force Y012 or Y020 from
         author_name="R. Kulkarni",
     )
 
+    # Seed Project 2 + Machine 2 (CNC-04) & Machine 3 (WLD-02) for multi-line plant realism
+    proj_cnc = Project(
+        organization_id=organization_id,
+        site_id=site.id,
+        code="PRJ-CNC-2026",
+        name="5-Axis Precision Machining & Robotic Tending [SYNTHETIC DEMO]",
+        customer_name="Bharat Precision Gears (Synthetic)",
+        status="active",
+        description="Synthetic machining cell demonstrating Siemens + Fanuc multi-vendor passport memory.",
+    )
+    db.add(proj_cnc)
+    db.flush()
+
+    cnc_machine = Machine(
+        organization_id=organization_id,
+        site_id=site.id,
+        project_id=proj_cnc.id,
+        machine_code="CNC-04",
+        name="5-Axis Robotic Tending Cell [SYNTHETIC DEMO]",
+        manufacturer="ForgeTrace Demo Machine Tools",
+        model="FT-5AX-700-SYNTH",
+        serial_number="SYNTH-CNC04-2026-019",
+        machine_category="CNC & Robotic Machine Tending",
+        site=site.name,
+        customer=proj_cnc.customer_name,
+        installation_date=date(2026, 4, 10),
+        commissioning_status="commissioned",
+        description="[SYNTHETIC DEMO] Multi-vendor machining cell with Siemens S7-1500 safety PLC, Fanuc loader robot, and Keyence GT2 contact gauge.",
+        plc_manufacturer="Siemens (Synthetic Demo)",
+        plc_model="SIMATIC S7-1515F-2 PN (Synthetic Demo)",
+        hmi_model="SIMATIC HMI TP1200 Comfort (Synthetic Demo)",
+        vision_system="Keyence GT2-P12K Laser Probe (Synthetic Demo)",
+        robot_model="Fanuc M-20iD/25 (Synthetic Demo)",
+        network_protocols="PROFINET, OPC UA (Read-Only Planned) (Synthetic Demo)",
+        is_synthetic_demo=True,
+    )
+    db.add(cnc_machine)
+    db.flush()
+
+    cnc_plc = Component(
+        organization_id=organization_id,
+        machine_id=cnc_machine.id,
+        component_code="PLC-CNC-01",
+        name="Siemens Safety Cell PLC",
+        category="PLC",
+        manufacturer="Siemens (Synthetic)",
+        model="6ES7515-2FM02-0AB0",
+        firmware_version="V3.0.3-SYNTH",
+        ip_address="192.168.20.10",
+        notes="[SYNTHETIC DEMO] Coordinates chuck clamp interlocks and Fanuc tending handshake.",
+        is_synthetic_demo=True,
+    )
+    cnc_rob = Component(
+        organization_id=organization_id,
+        machine_id=cnc_machine.id,
+        component_code="ROB-CNC-01",
+        name="Fanuc Part Loader Robot",
+        category="Industrial Robot",
+        manufacturer="Fanuc (Synthetic)",
+        model="M-20iD/25 + R-30iB Plus",
+        firmware_version="V9.40-SYNTH",
+        ip_address="192.168.20.30",
+        notes="[SYNTHETIC DEMO] Dual-gripper billet loader.",
+        is_synthetic_demo=True,
+    )
+    cnc_probe = Component(
+        organization_id=organization_id,
+        machine_id=cnc_machine.id,
+        component_code="SNS-GT2",
+        name="Keyence GT2 Spindle Part Gauge",
+        category="Sensor",
+        manufacturer="Keyence (Synthetic)",
+        model="GT2-P12K",
+        ip_address="192.168.20.41",
+        notes="[SYNTHETIC DEMO] Verifies finished bore tolerance.",
+        is_synthetic_demo=True,
+    )
+    for comp in [cnc_plc, cnc_rob, cnc_probe]:
+        db.add(comp)
+    db.flush()
+
+    db.add(
+        ComponentRelationship(
+            organization_id=organization_id,
+            machine_id=cnc_machine.id,
+            source_component_id=cnc_plc.id,
+            target_component_id=cnc_rob.id,
+            relationship_type="controls_interlock",
+            protocol_or_signal="PROFINET Slot 2: Chuck_Clamped_OK / Load_Permissive",
+            evidence_source="CNC-04_PROFINET_IO_Synthetic.csv",
+        )
+    )
+    db.add(
+        ComponentRelationship(
+            organization_id=organization_id,
+            machine_id=cnc_machine.id,
+            source_component_id=cnc_probe.id,
+            target_component_id=cnc_plc.id,
+            relationship_type="reports_gauging_result",
+            protocol_or_signal="I10.2 (GT2_Tolerance_OK)",
+            evidence_source="CNC-04_PROFINET_IO_Synthetic.csv",
+        )
+    )
+    db.add(
+        QualityRecord(
+            organization_id=organization_id,
+            machine_id=cnc_machine.id,
+            batch_code="GEAR-2026-884",
+            defect_category="Bore Out-of-Tolerance",
+            inspection_station="Keyence GT2 Gauge",
+            defect_count=1,
+            sample_size=600,
+            notes="[SYNTHETIC DEMO] 0.17% tool wear drift caught prior to shipment.",
+            is_synthetic_demo=True,
+        )
+    )
+    db.add(
+        Incident(
+            organization_id=organization_id,
+            machine_id=cnc_machine.id,
+            incident_code="INC-2026-009",
+            title="Spindle coolant pressure interlock drop during Fanuc unload [SYNTHETIC DEMO]",
+            reported_symptom="S7-1500 halted cycle with Coolant_Press_Low even though pump contactor was energized.",
+            severity="high",
+            status="resolved",
+            assigned_engineer="R. Kulkarni",
+            related_alarm_code="ALM-CNC-402",
+            related_signals="I4.1, Q2.3",
+            confirmed_cause="Clogged 25-micron inline coolant strainer caused transient pressure dip below 3.5 bar switch threshold.",
+            corrective_action="Replaced strainer cartridge and added 400ms debounce timer on I4.1.",
+            resolution_verified=True,
+            resolved_at=datetime(2026, 8, 12, 11, 15, tzinfo=UTC),
+            resolved_by_user_id=user_id,
+            is_synthetic_demo=True,
+        )
+    )
+
+    wld_machine = Machine(
+        organization_id=organization_id,
+        site_id=site.id,
+        project_id=proj_cnc.id,
+        machine_code="WLD-02",
+        name="Robotic Laser Seam Welding Cell [SYNTHETIC DEMO]",
+        manufacturer="ForgeTrace Demo Robotics",
+        model="FT-LASER-WLD-SYNTH",
+        serial_number="SYNTH-WLD02-2026-007",
+        machine_category="Robotic Welding & Seam Tracking",
+        site=site.name,
+        customer="Apex Mobility Components (Synthetic)",
+        installation_date=date(2026, 11, 2),
+        commissioning_status="in_commissioning",
+        description="[SYNTHETIC DEMO] CompactLogix PLC + Yaskawa Motoman AR1440 + Cognex seam verification camera currently in SAT.",
+        plc_manufacturer="Allen-Bradley (Synthetic Demo)",
+        plc_model="CompactLogix 5380 5069-L320ER (Synthetic Demo)",
+        hmi_model="PanelView Plus 7 (Synthetic Demo)",
+        vision_system="Cognex In-Sight 9912 Seam Tracker (Synthetic Demo)",
+        robot_model="Yaskawa Motoman AR1440 (Synthetic Demo)",
+        network_protocols="EtherNet/IP, CIP Safety (Synthetic Demo)",
+        is_synthetic_demo=True,
+    )
+    db.add(wld_machine)
+    db.flush()
+    db.add(
+        QualityRecord(
+            organization_id=organization_id,
+            machine_id=wld_machine.id,
+            batch_code="SEAM-SAT-01",
+            defect_category="Seam Porosity",
+            inspection_station="Cognex 9912",
+            defect_count=2,
+            sample_size=250,
+            notes="[SYNTHETIC DEMO] SAT trial coupon run.",
+            is_synthetic_demo=True,
+        )
+    )
+
     db.flush()
     return {"machine_id": str(machine.id), "already_seeded": False}

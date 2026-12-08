@@ -137,3 +137,73 @@ def test_xlsx_ingestion_and_corrupt_pdf_handling(test_client: TestClient) -> Non
     assert up_bad_pdf.status_code == 201
     assert up_bad_pdf.json()["job_status"] == "failed"
     assert up_bad_pdf.json()["error"] is not None
+
+
+def test_search_analytics_audit_and_enhanced_workflows(test_client: TestClient) -> None:
+    demo = test_client.post("/auth/demo-session")
+    assert demo.status_code == 200
+    headers = {
+        "Authorization": f"Bearer {demo.json()['access_token']}",
+        "X-Organization-Id": demo.json()["default_organization_id"],
+    }
+
+    # Verify 3-machine synthetic factory (APL-01, CNC-04, WLD-02)
+    machines = test_client.get("/machines", headers=headers).json()
+    codes = {m["machine_code"] for m in machines}
+    assert {"APL-01", "CNC-04", "WLD-02"}.issubset(codes)
+    apl_id = next(m["id"] for m in machines if m["machine_code"] == "APL-01")
+
+    # Global search finds X010 and ALM-101
+    s_res = test_client.get("/search?q=X010", headers=headers)
+    assert s_res.status_code == 200
+    assert len(s_res.json()["io_mappings"]) >= 1
+
+    # Analytics & Audit endpoints
+    an = test_client.get("/analytics", headers=headers)
+    assert an.status_code == 200
+    assert len(an.json()["quality_series"]) >= 3
+
+    aud = test_client.get("/audit", headers=headers)
+    assert aud.status_code == 200
+    assert len(aud.json()) >= 1
+
+    # Add custom alarm & incident note
+    alm = test_client.post(
+        f"/machines/{apl_id}/alarms",
+        headers=headers,
+        json={
+            "alarm_code": "ALM-999",
+            "severity": "warning",
+            "title": "Test Guard Sensor",
+            "description": "Custom alarm verification",
+        },
+    )
+    assert alm.status_code == 201
+
+    incidents = test_client.get("/incidents", headers=headers).json()
+    open_inc = next(i for i in incidents if i["status"] != "resolved")
+    note_res = test_client.post(
+        f"/incidents/{open_inc['id']}/notes",
+        headers=headers,
+        json={"note": "Checked TB1-11 voltage: 0VDC during trigger.", "is_verified_observation": True},
+    )
+    assert note_res.status_code == 200
+    assert any("TB1-11" in ev["content"] for ev in note_res.json()["events"])
+
+    # Toggle FAT/SAT checklist item and approve engineering change
+    changes = test_client.get("/changes", headers=headers).json()
+    ch = changes[0]
+    first_test_id = ch["fat_sat_checklist_json"][0]["test_id"]
+    tog = test_client.post(f"/changes/{ch['id']}/checklist/{first_test_id}/toggle", headers=headers)
+    assert tog.status_code == 200
+    assert tog.json()["fat_sat_checklist_json"][0]["status"] == "passed"
+
+    app_res = test_client.post(f"/changes/{ch['id']}/approve", headers=headers)
+    assert app_res.status_code == 200
+    assert app_res.json()["approved_by"] is not None
+
+    # Download document
+    docs = test_client.get("/documents", headers=headers).json()
+    dl = test_client.get(f"/documents/{docs[0]['id']}/download", headers=headers)
+    assert dl.status_code == 200
+    assert len(dl.content) > 0

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -15,11 +15,13 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Search,
   Settings,
   ShieldCheck,
   Stethoscope,
   X,
 } from "lucide-react";
+import { CommandPalette } from "@/components/command-palette";
 import { useWorkspace } from "@/components/workspace-provider";
 
 const NAV_ITEMS = [
@@ -48,6 +50,18 @@ export function AppShell({
   const pathname = usePathname();
   const { user, activeOrg, loading, logout, toasts, dismissToast } = useWorkspace();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdOpen((prev) => !prev);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   if (loading || !user) {
     return (
@@ -192,8 +206,18 @@ export function AppShell({
               </div>
             </div>
             <div className="flex items-center gap-3">
+              <button
+                onClick={() => setCmdOpen(true)}
+                className="inline-flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs text-[var(--muted)] transition hover:border-sky-500/40 hover:text-slate-200"
+              >
+                <Search className="h-3.5 w-3.5 text-sky-400" />
+                <span className="hidden sm:inline">Search tags, machines, alarms...</span>
+                <kbd className="rounded border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 font-mono text-[10px]">
+                  ⌘K
+                </kbd>
+              </button>
               {actions}
-              <span className="hidden items-center gap-1.5 rounded-full border border-sky-500/25 bg-sky-500/10 px-3 py-1 font-mono text-[11px] text-sky-300 sm:inline-flex">
+              <span className="hidden items-center gap-1.5 rounded-full border border-sky-500/25 bg-sky-500/10 px-3 py-1 font-mono text-[11px] text-sky-300 xl:inline-flex">
                 <Activity className="h-3 w-3" />
                 TENANT ISOLATED
               </span>
@@ -203,6 +227,8 @@ export function AppShell({
 
         <main className="flex-1 p-6">{children}</main>
       </div>
+
+      <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />
 
       {/* Optimistic Toast Rack */}
       <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2">

@@ -15,7 +15,9 @@ from app.schemas.operations import (
     IncidentConfirmRequest,
     IncidentCreate,
     IncidentEventResponse,
+    IncidentNoteCreate,
     IncidentResponse,
+    IncidentUpdate,
 )
 from app.services.ai_engine import investigate_machine_incident
 
@@ -159,6 +161,69 @@ def get_incident(
     )
     if inc is None:
         raise HTTPException(status_code=404, detail="Incident not found")
+    return _to_response(db, inc)
+
+
+@router.patch("/{incident_id}", response_model=IncidentResponse)
+def update_incident(
+    incident_id: uuid.UUID,
+    payload: IncidentUpdate,
+    ctx: Annotated[OrgContext, Depends(get_org_context)],
+    db: Annotated[Session, Depends(get_db)],
+) -> IncidentResponse:
+    ctx.require_permission("write")
+    inc = db.scalar(
+        select(Incident).where(
+            Incident.id == incident_id, Incident.organization_id == ctx.organization_id
+        )
+    )
+    if inc is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    for k, v in payload.model_dump(exclude_unset=True).items():
+        setattr(inc, k, v)
+    record_audit_event(
+        db,
+        action="incident.update",
+        resource_type="incident",
+        resource_id=str(inc.id),
+        organization_id=ctx.organization_id,
+        actor_user_id=ctx.user.id,
+        metadata=payload.model_dump(exclude_unset=True),
+    )
+    db.commit()
+    db.refresh(inc)
+    return _to_response(db, inc)
+
+
+@router.post("/{incident_id}/notes", response_model=IncidentResponse)
+def add_incident_note(
+    incident_id: uuid.UUID,
+    payload: IncidentNoteCreate,
+    ctx: Annotated[OrgContext, Depends(get_org_context)],
+    db: Annotated[Session, Depends(get_db)],
+) -> IncidentResponse:
+    ctx.require_permission("write")
+    inc = db.scalar(
+        select(Incident).where(
+            Incident.id == incident_id, Incident.organization_id == ctx.organization_id
+        )
+    )
+    if inc is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    db.add(
+        IncidentEvent(
+            organization_id=ctx.organization_id,
+            incident_id=inc.id,
+            event_type="engineer_finding" if payload.is_verified_observation else "note",
+            author_name=ctx.user.full_name,
+            is_confirmed_knowledge=payload.is_verified_observation,
+            content=payload.note,
+        )
+    )
+    if inc.status == "open":
+        inc.status = "investigating"
+    db.commit()
+    db.refresh(inc)
     return _to_response(db, inc)
 
 

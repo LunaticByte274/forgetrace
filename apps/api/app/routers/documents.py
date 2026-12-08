@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -211,6 +211,47 @@ def get_document_detail(
             for j in jobs
         ],
     }
+
+
+@router.get("/{document_id}/download")
+def download_latest_document(
+    document_id: uuid.UUID,
+    ctx: Annotated[OrgContext, Depends(get_org_context)],
+    db: Annotated[Session, Depends(get_db)],
+) -> Response:
+    doc = db.scalar(
+        select(Document).where(
+            Document.id == document_id,
+            Document.organization_id == ctx.organization_id,
+        )
+    )
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    latest = db.scalar(
+        select(DocumentVersion)
+        .where(DocumentVersion.document_id == doc.id)
+        .order_by(DocumentVersion.version_number.desc())
+        .limit(1)
+    )
+    if latest is None:
+        raise HTTPException(status_code=404, detail="No document version stored")
+    storage = LocalObjectStorage()
+    content = storage.get_object(latest.storage_key)
+    record_audit_event(
+        db,
+        action="document.download",
+        resource_type="document",
+        resource_id=str(doc.id),
+        organization_id=ctx.organization_id,
+        actor_user_id=ctx.user.id,
+        metadata={"file_name": latest.file_name},
+    )
+    db.commit()
+    return Response(
+        content=content,
+        media_type=latest.content_type or "application/octet-stream",
+        headers={"Content-Disposition": f'attachment; filename="{latest.file_name}"'},
+    )
 
 
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Beaker, Bot, CheckCircle2, Send, ShieldCheck } from "lucide-react";
+import { Beaker, Bot, CheckCircle2, MessageSquare, Send, ShieldCheck } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { GroundedAnswerCard } from "@/components/grounded-answer-card";
 import { useWorkspace } from "@/components/workspace-provider";
@@ -23,6 +23,20 @@ interface EvalRunResult {
   }[];
 }
 
+interface StoredConversation {
+  id: string;
+  machine_id: string;
+  title: string;
+  created_at: string;
+  messages: {
+    id: string;
+    role: string;
+    content: string;
+    structured: AskResponse;
+    created_at: string;
+  }[];
+}
+
 export default function EngineeringIntelligencePage() {
   const { activeOrg, notify } = useWorkspace();
   const [machines, setMachines] = useState<Machine[]>([]);
@@ -30,25 +44,31 @@ export default function EngineeringIntelligencePage() {
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);
   const [answers, setAnswers] = useState<AskResponse[]>([]);
+  const [conversations, setConversations] = useState<StoredConversation[]>([]);
+  const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [evalResult, setEvalResult] = useState<EvalRunResult | null>(null);
   const [runningEval, setRunningEval] = useState(false);
 
-  const loadMachines = useCallback(async () => {
+  const loadData = useCallback(async () => {
     if (!activeOrg) return;
     try {
-      const list = await apiFetch<Machine[]>("/machines");
-      setMachines(list);
-      if (list.length > 0 && !selectedMachineId) {
-        setSelectedMachineId(list[0].id);
+      const [mList, convList] = await Promise.all([
+        apiFetch<Machine[]>("/machines"),
+        apiFetch<StoredConversation[]>("/intelligence/conversations"),
+      ]);
+      setMachines(mList);
+      setConversations(convList);
+      if (mList.length > 0 && !selectedMachineId) {
+        setSelectedMachineId(mList[0].id);
       }
     } catch (err) {
-      notify(err instanceof Error ? err.message : "Failed to load machines", "error");
+      notify(err instanceof Error ? err.message : "Failed to load intelligence workspace", "error");
     }
   }, [activeOrg, notify, selectedMachineId]);
 
   useEffect(() => {
-    loadMachines();
-  }, [loadMachines]);
+    loadData();
+  }, [loadData]);
 
   async function handleAsk(promptOverride?: string) {
     if (!selectedMachineId) {
@@ -61,15 +81,32 @@ export default function EngineeringIntelligencePage() {
     try {
       const res = await apiFetch<AskResponse>("/intelligence/ask", {
         method: "POST",
-        body: JSON.stringify({ machine_id: selectedMachineId, question: q }),
+        body: JSON.stringify({
+          machine_id: selectedMachineId,
+          question: q,
+          conversation_id: activeConvId,
+        }),
       });
+      setActiveConvId(res.conversation_id);
       setAnswers((prev) => [res, ...prev]);
       if (!promptOverride) setQuestion("");
+      const convList = await apiFetch<StoredConversation[]>("/intelligence/conversations");
+      setConversations(convList);
     } catch (err) {
       notify(err instanceof Error ? err.message : "Query failed", "error");
     } finally {
       setAsking(false);
     }
+  }
+
+  function loadConversationThread(conv: StoredConversation) {
+    setSelectedMachineId(conv.machine_id);
+    setActiveConvId(conv.id);
+    const assistantAnswers = conv.messages
+      .filter((m) => m.role === "assistant" && m.structured && m.structured.understanding)
+      .map((m) => ({ ...m.structured, conversation_id: conv.id, machine_id: conv.machine_id }))
+      .reverse();
+    setAnswers(assistantAnswers);
   }
 
   async function handleRunEval() {
@@ -104,14 +141,60 @@ export default function EngineeringIntelligencePage() {
         </button>
       }
     >
-      <div className="grid gap-6 xl:grid-cols-[1.4fr_0.6fr]">
+      <div className="grid gap-6 xl:grid-cols-[0.32fr_1.08fr_0.5fr]">
+        {/* Left: Saved Conversation Threads */}
+        <section className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
+              Saved Threads ({conversations.length})
+            </span>
+            <button
+              onClick={() => {
+                setActiveConvId(null);
+                setAnswers([]);
+              }}
+              className="text-[11px] text-amber-300 hover:underline"
+            >
+              + New
+            </button>
+          </div>
+          <div className="space-y-2">
+            {conversations.map((c) => (
+              <button
+                key={c.id}
+                onClick={() => loadConversationThread(c)}
+                className={`w-full rounded-lg border p-2.5 text-left text-xs transition ${
+                  activeConvId === c.id
+                    ? "border-amber-500/40 bg-amber-500/10 text-amber-200"
+                    : "border-[var(--border)] bg-[var(--surface-2)] text-slate-300 hover:border-[var(--border-strong)]"
+                }`}
+              >
+                <div className="flex items-center gap-1.5 font-medium">
+                  <MessageSquare className="h-3 w-3 shrink-0 text-sky-400" />
+                  <span className="truncate">{c.title}</span>
+                </div>
+                <div className="mt-1 font-mono text-[10px] text-[var(--muted)]">
+                  {new Date(c.created_at).toLocaleString()}
+                </div>
+              </button>
+            ))}
+            {conversations.length === 0 && (
+              <div className="text-xs text-[var(--muted)]">No saved questions yet.</div>
+            )}
+          </div>
+        </section>
+
+        {/* Center: Q&A Workspace */}
         <div className="space-y-5">
           <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
             <div className="flex flex-wrap items-center gap-3">
               <Bot className="h-5 w-5 text-amber-400" />
               <select
                 value={selectedMachineId}
-                onChange={(e) => setSelectedMachineId(e.target.value)}
+                onChange={(e) => {
+                  setSelectedMachineId(e.target.value);
+                  setActiveConvId(null);
+                }}
                 className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs font-medium text-slate-100 outline-none focus:border-sky-400"
               >
                 {machines.map((m) => (
@@ -214,11 +297,11 @@ export default function EngineeringIntelligencePage() {
                 {evalResult.results.map((r) => (
                   <div
                     key={r.name}
-                    className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 text-xs"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 text-xs"
                   >
                     <span className="text-slate-200">{r.name}</span>
                     <span
-                      className={`inline-flex items-center gap-1 font-mono text-[11px] ${
+                      className={`inline-flex shrink-0 items-center gap-1 font-mono text-[11px] ${
                         r.passed ? "text-emerald-300" : "text-red-300"
                       }`}
                     >

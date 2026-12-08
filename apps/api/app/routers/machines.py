@@ -25,6 +25,7 @@ from app.models.operations import (
     QualityRecord,
 )
 from app.schemas.machine import (
+    AlarmCreate,
     AlarmResponse,
     ComponentCreate,
     ComponentResponse,
@@ -559,6 +560,89 @@ def add_signal(
     db.add(io_row)
     db.commit()
     return {"id": str(sig.id), "tag_name": sig.tag_name, "address": sig.address}
+
+
+@router.delete("/{machine_id}/relationships/{relationship_id}", status_code=204)
+def delete_relationship(
+    machine_id: uuid.UUID,
+    relationship_id: uuid.UUID,
+    ctx: Annotated[OrgContext, Depends(get_org_context)],
+    db: Annotated[Session, Depends(get_db)],
+) -> None:
+    ctx.require_permission("write")
+    _get_machine_or_404(db, ctx.organization_id, machine_id)
+    rel = db.scalar(
+        select(ComponentRelationship).where(
+            ComponentRelationship.id == relationship_id,
+            ComponentRelationship.machine_id == machine_id,
+            ComponentRelationship.organization_id == ctx.organization_id,
+        )
+    )
+    if rel is None:
+        raise HTTPException(status_code=404, detail="Relationship not found")
+    db.delete(rel)
+    db.commit()
+
+
+@router.post("/{machine_id}/alarms", response_model=AlarmResponse, status_code=201)
+def add_alarm(
+    machine_id: uuid.UUID,
+    payload: AlarmCreate,
+    ctx: Annotated[OrgContext, Depends(get_org_context)],
+    db: Annotated[Session, Depends(get_db)],
+) -> AlarmResponse:
+    ctx.require_permission("write")
+    machine = _get_machine_or_404(db, ctx.organization_id, machine_id)
+    alarm = AlarmDefinition(
+        organization_id=ctx.organization_id,
+        machine_id=machine.id,
+        **payload.model_dump(),
+    )
+    db.add(alarm)
+    db.flush()
+    record_audit_event(
+        db,
+        action="alarm.create",
+        resource_type="machine",
+        resource_id=str(machine.id),
+        organization_id=ctx.organization_id,
+        actor_user_id=ctx.user.id,
+        metadata={"alarm_code": alarm.alarm_code},
+    )
+    db.commit()
+    db.refresh(alarm)
+    return AlarmResponse(
+        id=str(alarm.id),
+        alarm_code=alarm.alarm_code,
+        severity=alarm.severity,
+        title=alarm.title,
+        description=alarm.description,
+        probable_causes=alarm.probable_causes,
+        recommended_checks=alarm.recommended_checks,
+        source_location=alarm.source_location,
+    )
+
+
+@router.delete("/{machine_id}/alarms/{alarm_id}", status_code=204)
+def delete_alarm(
+    machine_id: uuid.UUID,
+    alarm_id: uuid.UUID,
+    ctx: Annotated[OrgContext, Depends(get_org_context)],
+    db: Annotated[Session, Depends(get_db)],
+) -> None:
+    ctx.require_permission("write")
+    _get_machine_or_404(db, ctx.organization_id, machine_id)
+    alarm = db.scalar(
+        select(AlarmDefinition).where(
+            AlarmDefinition.id == alarm_id,
+            AlarmDefinition.machine_id == machine_id,
+            AlarmDefinition.organization_id == ctx.organization_id,
+        )
+    )
+    if alarm is None:
+        raise HTTPException(status_code=404, detail="Alarm not found")
+    db.delete(alarm)
+    db.commit()
 
 
 @router.post("/{machine_id}/maintenance", response_model=MaintenanceResponse, status_code=201)

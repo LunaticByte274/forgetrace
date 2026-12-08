@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   History,
+  MessageSquarePlus,
   Plus,
   ShieldCheck,
   Stethoscope,
@@ -22,8 +23,11 @@ export default function TroubleshootingPage() {
   const [selectedId, setSelectedId] = useState<string>("");
   const [investigation, setInvestigation] = useState<InvestigationResult | null>(null);
   const [investigating, setInvestigating] = useState(false);
+  const [checkedSteps, setCheckedSteps] = useState<Record<number, boolean>>({});
 
-  // Confirm resolution form
+  // Note & Confirm resolution forms
+  const [noteText, setNoteText] = useState("");
+  const [savingNote, setSavingNote] = useState(false);
   const [confirmForm, setConfirmForm] = useState({
     engineer_finding: "",
     confirmed_cause: "",
@@ -72,6 +76,7 @@ export default function TroubleshootingPage() {
   async function handleInvestigate() {
     if (!selected) return;
     setInvestigating(true);
+    setCheckedSteps({});
     try {
       const res = await apiFetch<InvestigationResult>(
         `/incidents/${selected.id}/investigate`,
@@ -84,6 +89,25 @@ export default function TroubleshootingPage() {
       notify(err instanceof Error ? err.message : "Investigation failed", "error");
     } finally {
       setInvestigating(false);
+    }
+  }
+
+  async function handleAddNote(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selected || !noteText.trim()) return;
+    setSavingNote(true);
+    try {
+      const updated = await apiFetch<IncidentItem>(`/incidents/${selected.id}/notes`, {
+        method: "POST",
+        body: JSON.stringify({ note: noteText.trim(), is_verified_observation: true }),
+      });
+      setIncidents((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+      setNoteText("");
+      notify("Observation recorded to incident timeline", "success");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Failed to add note", "error");
+    } finally {
+      setSavingNote(false);
     }
   }
 
@@ -172,6 +196,7 @@ export default function TroubleshootingPage() {
                 onClick={() => {
                   setSelectedId(inc.id);
                   setInvestigation(null);
+                  setCheckedSteps({});
                 }}
                 className={`w-full rounded-xl border p-3.5 text-left transition ${
                   inc.id === selectedId
@@ -253,7 +278,6 @@ export default function TroubleshootingPage() {
                   </span>
                 </div>
 
-                {/* Historical Permanent Memory Matches */}
                 {investigation.historical_memory_matches.length > 0 && (
                   <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.08] p-4">
                     <div className="flex items-center gap-2 text-xs font-semibold text-emerald-300">
@@ -301,35 +325,106 @@ export default function TroubleshootingPage() {
                   </div>
                 </div>
 
-                {/* Checklist */}
+                {/* Interactive Checklist */}
                 <div>
                   <div className="text-xs font-semibold text-slate-200">
                     Read-Only Troubleshooting Checklist
                   </div>
                   <div className="mt-2 space-y-2">
-                    {investigation.troubleshooting_checklist.map((step) => (
-                      <div
-                        key={step.step}
-                        className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3 text-xs"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold text-slate-100">
-                            Step {step.step}: {step.check}
-                          </span>
-                          <span className="font-mono text-[10px] text-sky-300">{step.target}</span>
-                        </div>
-                        <div className="mt-1 text-[var(--muted)]">Expected: {step.expected}</div>
-                        <div className="mt-1 text-[10px] text-emerald-300">
-                          Safety: {step.safety_note}
-                        </div>
-                      </div>
-                    ))}
+                    {investigation.troubleshooting_checklist.map((step) => {
+                      const done = !!checkedSteps[step.step];
+                      return (
+                        <label
+                          key={step.step}
+                          className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-xs transition ${
+                            done
+                              ? "border-emerald-500/35 bg-emerald-500/[0.06]"
+                              : "border-[var(--border)] bg-[var(--bg)]"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={done}
+                            onChange={() =>
+                              setCheckedSteps((prev) => ({ ...prev, [step.step]: !done }))
+                            }
+                            className="mt-0.5 accent-emerald-500"
+                          />
+                          <div className="flex-1">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span
+                                className={`font-semibold ${
+                                  done ? "text-emerald-200 line-through" : "text-slate-100"
+                                }`}
+                              >
+                                Step {step.step}: {step.check}
+                              </span>
+                              <span className="font-mono text-[10px] text-sky-300">
+                                {step.target}
+                              </span>
+                            </div>
+                            <div className="mt-1 text-[var(--muted)]">
+                              Expected: {step.expected}
+                            </div>
+                            <div className="mt-1 text-[10px] text-emerald-300">
+                              Safety: {step.safety_note}
+                            </div>
+                          </div>
+                        </label>
+                      );
+                    })}
                   </div>
                 </div>
 
                 <div className="text-[11px] text-[var(--muted)]">{investigation.safety_notice}</div>
               </section>
             )}
+
+            {/* Investigation Timeline + Observation Note */}
+            <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+              <h3 className="text-sm font-semibold text-slate-100">
+                Investigation Timeline ({selected.events.length})
+              </h3>
+              <div className="mt-3 space-y-2.5">
+                {selected.events.map((ev) => (
+                  <div
+                    key={ev.id}
+                    className={`rounded-lg border p-3 text-xs ${
+                      ev.is_confirmed_knowledge
+                        ? "border-emerald-500/30 bg-emerald-500/[0.06]"
+                        : "border-[var(--border)] bg-[var(--surface-2)]"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] uppercase text-sky-300">
+                        {ev.event_type} • {ev.author_name}
+                      </span>
+                      <span className="font-mono text-[10px] text-[var(--muted)]">
+                        {new Date(ev.created_at).toLocaleString()}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-slate-200">{ev.content}</p>
+                  </div>
+                ))}
+              </div>
+
+              <form onSubmit={handleAddNote} className="mt-4 flex gap-2">
+                <input
+                  value={noteText}
+                  onChange={(e) => setNoteText(e.target.value)}
+                  placeholder="Record field observation (multimeter reading, LED state, cable check)..."
+                  className="flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs"
+                />
+                <button
+                  type="submit"
+                  disabled={savingNote || !noteText.trim()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/35 bg-sky-500/10 px-3 py-2 text-xs font-medium text-sky-200 hover:bg-sky-500/20 disabled:opacity-50"
+                >
+                  <MessageSquarePlus className="h-3.5 w-3.5" />
+                  Add Note
+                </button>
+              </form>
+            </section>
 
             {/* Confirm Findings into Permanent Memory */}
             <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">

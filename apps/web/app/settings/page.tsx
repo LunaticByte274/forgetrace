@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Building2, Plus, ShieldCheck, Users } from "lucide-react";
+import { Building2, History, Plus, ShieldCheck, UserPlus, Users } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useWorkspace } from "@/components/workspace-provider";
 import { apiFetch } from "@/lib/api";
@@ -14,25 +14,43 @@ interface Member {
   role: string;
 }
 
+interface AuditItem {
+  id: string;
+  action: string;
+  resource_type: string;
+  resource_id?: string | null;
+  actor_name: string;
+  created_at: string;
+}
+
 export default function SettingsPage() {
   const { user, activeOrg, selectOrg, refreshUser, notify } = useWorkspace();
   const [members, setMembers] = useState<Member[]>([]);
+  const [audits, setAudits] = useState<AuditItem[]>([]);
   const [newOrgName, setNewOrgName] = useState("");
   const [creatingOrg, setCreatingOrg] = useState(false);
 
-  const loadMembers = useCallback(async () => {
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState("engineer");
+  const [inviting, setInviting] = useState(false);
+
+  const loadSettingsData = useCallback(async () => {
     if (!activeOrg) return;
     try {
-      const list = await apiFetch<Member[]>("/organizations/current/members");
-      setMembers(list);
+      const [mList, aList] = await Promise.all([
+        apiFetch<Member[]>("/organizations/current/members"),
+        apiFetch<AuditItem[]>("/audit?limit=25"),
+      ]);
+      setMembers(mList);
+      setAudits(aList);
     } catch {
-      // ignore if viewer or unavailable
+      // ignore if viewer lacks visibility
     }
   }, [activeOrg]);
 
   useEffect(() => {
-    loadMembers();
-  }, [loadMembers]);
+    loadSettingsData();
+  }, [loadSettingsData]);
 
   async function handleCreateOrg(e: React.FormEvent) {
     e.preventDefault();
@@ -55,10 +73,29 @@ export default function SettingsPage() {
     }
   }
 
+  async function handleInviteMember(e: React.FormEvent) {
+    e.preventDefault();
+    if (!inviteEmail.trim()) return;
+    setInviting(true);
+    try {
+      await apiFetch("/organizations/current/members", {
+        method: "POST",
+        body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole }),
+      });
+      setInviteEmail("");
+      notify("Updated organization membership", "success");
+      await loadSettingsData();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Failed to add member", "error");
+    } finally {
+      setInviting(false);
+    }
+  }
+
   return (
     <AppShell
-      title="Workspace & Organization Settings"
-      subtitle="Tenant isolation, role-based access control, and industrial safety posture."
+      title="Workspace, RBAC & Governance Settings"
+      subtitle="Tenant isolation, role-based access control, audit log, and industrial safety posture."
     >
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Organizations */}
@@ -116,7 +153,7 @@ export default function SettingsPage() {
           </form>
         </section>
 
-        {/* Members & Safety */}
+        {/* Members & RBAC */}
         <div className="space-y-6">
           <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
@@ -139,6 +176,33 @@ export default function SettingsPage() {
                 </div>
               ))}
             </div>
+
+            <form onSubmit={handleInviteMember} className="mt-4 flex flex-wrap gap-2">
+              <input
+                type="email"
+                required
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+                placeholder="Existing user email..."
+                className="flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs"
+              />
+              <select
+                value={inviteRole}
+                onChange={(e) => setInviteRole(e.target.value)}
+                className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-2 text-xs"
+              >
+                <option value="engineer">engineer</option>
+                <option value="admin">admin</option>
+                <option value="viewer">viewer</option>
+              </select>
+              <button
+                type="submit"
+                disabled={inviting}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/35 bg-sky-500/10 px-3 py-2 text-xs font-medium text-sky-200"
+              >
+                <UserPlus className="h-3.5 w-3.5" /> Add / Role
+              </button>
+            </form>
           </section>
 
           <section className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] p-5">
@@ -154,6 +218,42 @@ export default function SettingsPage() {
           </section>
         </div>
       </div>
+
+      {/* Security & Engineering Audit Log */}
+      <section className="mt-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+        <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-100">
+          <History className="h-4 w-4 text-amber-400" />
+          Organization Security & Engineering Audit Log ({audits.length})
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-[var(--border)] text-[10px] uppercase tracking-wider text-[var(--muted)]">
+                <th className="py-2 pr-4">Timestamp</th>
+                <th className="py-2 pr-4">Action</th>
+                <th className="py-2 pr-4">Actor</th>
+                <th className="py-2 pr-4">Resource Type</th>
+                <th className="py-2 pr-4">Resource ID</th>
+              </tr>
+            </thead>
+            <tbody>
+              {audits.map((a) => (
+                <tr key={a.id} className="border-b border-[var(--border)]/60">
+                  <td className="py-2 pr-4 font-mono text-[11px] text-[var(--muted)]">
+                    {new Date(a.created_at).toLocaleString()}
+                  </td>
+                  <td className="py-2 pr-4 font-mono text-sky-300">{a.action}</td>
+                  <td className="py-2 pr-4 text-slate-200">{a.actor_name}</td>
+                  <td className="py-2 pr-4 font-mono text-slate-300">{a.resource_type}</td>
+                  <td className="py-2 pr-4 font-mono text-[10px] text-[var(--muted)]">
+                    {a.resource_id || "—"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </AppShell>
   );
 }
