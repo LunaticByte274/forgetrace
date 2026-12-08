@@ -1,0 +1,41 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: forgetrace-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-forgetrace}
+      POSTGRES_USER: ${POSTGRES_USER:-forgetrace}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-forgetrace_dev_password}
+    ports:
+      - "5432:5432"
+    volumes:
+      - forgetrace_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-forgetrace} -d ${POSTGRES_DB:-forgetrace}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    container_name: forgetrace-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-forgetrace}:${POSTGRES_PASSWORD:-forgetrace_dev_password}@postgres:5432/${POSTGRES_DB:-forgetrace}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-this-before-production-minimum-32-chars}
+      BACKEND_CORS_ORIGINS: http://localhost:3000
+      FORGETRACE_ENV: development
+      LOCAL_STORAGE_PATH: /app/storage_data
+    ports:
+      - "8000:8000"
+    volumes:
+      - forgetrace_storage:/app/storage_data
+
+volumes:
+  forgetrace_postgres:
+  forgetrace_storage:

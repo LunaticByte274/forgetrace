@@ -1,0 +1,230 @@
+"use client";
+
+import React, { useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import {
+  Activity,
+  AlertTriangle,
+  Bot,
+  CheckCircle2,
+  ClipboardList,
+  Cpu,
+  FileText,
+  FolderKanban,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Settings,
+  ShieldCheck,
+  Stethoscope,
+  X,
+} from "lucide-react";
+import { useWorkspace } from "@/components/workspace-provider";
+
+const NAV_ITEMS = [
+  { href: "/", label: "Overview", icon: LayoutDashboard },
+  { href: "/machines", label: "Machines", icon: Cpu },
+  { href: "/projects", label: "Projects", icon: FolderKanban },
+  { href: "/intelligence", label: "Engineering Intelligence", icon: Bot },
+  { href: "/troubleshooting", label: "Troubleshooting", icon: Stethoscope },
+  { href: "/incidents", label: "Incidents", icon: AlertTriangle },
+  { href: "/documents", label: "Documents", icon: FileText },
+  { href: "/reports", label: "Reports & Changes", icon: ClipboardList },
+  { href: "/settings", label: "Settings", icon: Settings },
+];
+
+export function AppShell({
+  title,
+  subtitle,
+  actions,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  actions?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const pathname = usePathname();
+  const { user, activeOrg, loading, logout, toasts, dismissToast } = useWorkspace();
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  if (loading || !user) {
+    return (
+      <div className="industrial-grid flex min-h-screen items-center justify-center">
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-6 py-4 text-sm text-[var(--muted)]">
+          Authenticating ForgeTrace industrial workspace...
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="industrial-grid flex min-h-screen bg-[var(--bg)]">
+      {/* Desktop Sidebar */}
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-68 flex-col border-r border-[var(--border)] bg-[#070b12f2] backdrop-blur-xl lg:flex">
+        <div className="flex h-16 items-center justify-between border-b border-[var(--border)] px-5">
+          <Link href="/" className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-400">
+              <Cpu className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-sm font-semibold tracking-wide text-slate-100">ForgeTrace</div>
+              <div className="font-mono text-[10px] uppercase tracking-[0.22em] text-[var(--muted)]">
+                Machine Memory OS
+              </div>
+            </div>
+          </Link>
+        </div>
+
+        <div className="border-b border-[var(--border)] px-4 py-3">
+          <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--muted)]">
+            Active Organization
+          </div>
+          <div className="mt-1 truncate text-xs font-medium text-slate-200">
+            {activeOrg?.name || "No Organization"}
+          </div>
+          <div className="mt-1 flex items-center gap-2">
+            <span className="rounded bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] uppercase text-sky-300 border border-sky-500/20">
+              {activeOrg?.role || "member"}
+            </span>
+            <span className="font-mono text-[10px] text-[var(--muted)] truncate">
+              {activeOrg?.slug}
+            </span>
+          </div>
+        </div>
+
+        <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active =
+              item.href === "/"
+                ? pathname === "/"
+                : pathname === item.href || pathname.startsWith(`${item.href}/`);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition ${
+                  active
+                    ? "border border-amber-500/30 bg-amber-500/10 font-medium text-amber-300"
+                    : "border border-transparent text-slate-300 hover:bg-white/[0.04] hover:text-white"
+                }`}
+              >
+                <Icon className={`h-4 w-4 ${active ? "text-amber-400" : "text-slate-400"}`} />
+                {item.label}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div className="space-y-3 border-t border-[var(--border)] p-3">
+          <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.07] p-3">
+            <div className="flex items-center gap-2 text-xs font-medium text-emerald-300">
+              <ShieldCheck className="h-4 w-4 shrink-0" />
+              Read-Only OT Boundary
+            </div>
+            <p className="mt-1 text-[11px] leading-4 text-emerald-100/70">
+              Zero PLC/robot write paths. All insights grounded in uploaded evidence.
+            </p>
+          </div>
+          <div className="flex items-center justify-between px-1">
+            <div className="min-w-0">
+              <div className="truncate text-xs font-medium text-slate-200">{user.full_name}</div>
+              <div className="truncate text-[11px] text-[var(--muted)]">{user.email}</div>
+            </div>
+            <button
+              onClick={logout}
+              title="Sign out"
+              className="rounded-lg p-2 text-slate-400 transition hover:bg-white/5 hover:text-red-300"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Mobile Drawer */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div className="fixed inset-0 bg-black/70" onClick={() => setMobileOpen(false)} />
+          <div className="relative z-10 flex w-72 flex-col border-r border-[var(--border)] bg-[#070b12] p-4">
+            <div className="mb-4 flex items-center justify-between">
+              <span className="font-semibold text-slate-100">ForgeTrace</span>
+              <button onClick={() => setMobileOpen(false)} className="p-1 text-slate-400">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <nav className="space-y-1">
+              {NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setMobileOpen(false)}
+                    className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-slate-300 hover:bg-white/5"
+                  >
+                    <Icon className="h-4 w-4" />
+                    {item.label}
+                  </Link>
+                );
+              })}
+            </nav>
+          </div>
+        </div>
+      )}
+
+      {/* Main Content */}
+      <div className="flex min-h-screen flex-1 flex-col lg:pl-68">
+        <header className="sticky top-0 z-20 border-b border-[var(--border)] bg-[#06090fe6] px-6 py-3.5 backdrop-blur-xl">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => setMobileOpen(true)}
+                className="rounded-lg border border-[var(--border)] p-2 text-slate-300 lg:hidden"
+              >
+                <Menu className="h-4 w-4" />
+              </button>
+              <div>
+                <h1 className="text-lg font-semibold tracking-tight text-slate-100">{title}</h1>
+                {subtitle && <p className="text-xs text-[var(--muted)]">{subtitle}</p>}
+              </div>
+            </div>
+            <div className="flex items-center gap-3">
+              {actions}
+              <span className="hidden items-center gap-1.5 rounded-full border border-sky-500/25 bg-sky-500/10 px-3 py-1 font-mono text-[11px] text-sky-300 sm:inline-flex">
+                <Activity className="h-3 w-3" />
+                TENANT ISOLATED
+              </span>
+            </div>
+          </div>
+        </header>
+
+        <main className="flex-1 p-6">{children}</main>
+      </div>
+
+      {/* Optimistic Toast Rack */}
+      <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2">
+        {toasts.map((t) => (
+          <div
+            key={t.id}
+            className={`flex items-center gap-2.5 rounded-xl border px-4 py-3 text-xs font-medium shadow-2xl backdrop-blur-xl ${
+              t.tone === "success"
+                ? "border-emerald-500/40 bg-emerald-950/90 text-emerald-200"
+                : t.tone === "error"
+                ? "border-red-500/40 bg-red-950/90 text-red-200"
+                : "border-sky-500/40 bg-slate-900/95 text-sky-200"
+            }`}
+          >
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>{t.message}</span>
+            <button onClick={() => dismissToast(t.id)} className="ml-2 opacity-70 hover:opacity-100">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
